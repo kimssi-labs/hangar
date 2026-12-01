@@ -18,7 +18,7 @@ import { api, type MenuItemSpec } from "../../renderer/api";
 import { ProjectRow, SessionRow } from "../../renderer/components/Lists";
 import { Choice } from "../../renderer/components/SettingsCard";
 import { Truncated } from "../../renderer/components/Truncated";
-import type { Ask, AskResult } from "../../renderer/components/Modal";
+import { useReturnFocus, type Ask, type AskResult } from "../../renderer/components/Modal";
 import { useText } from "../../renderer/useText";
 import type { OpenSessionRequest } from "./contract";
 
@@ -142,6 +142,23 @@ export async function deleteSession(projectDir: string, target: SessionInfo, ui:
   if (result.ok) await refresh();
 }
 
+/** Choose where a closed session goes, then move it there. The list is read fresh for the choice. */
+export async function moveSession(projectDir: string, target: SessionInfo, ui: RowUi): Promise<void> {
+  const projects = await ui.refresh();
+  const choices = projects
+    .filter((p) => p.dir !== projectDir && p.cwd)
+    .map((p) => ({ dir: p.dir, name: p.name, path: p.cwd as string }));
+  const picked = await ui.pickProject(ui.t("dialog.moveSession", { name: target.title }), choices);
+  if (picked === null) return;
+  const result = await api.moveSession({
+    projectDir,
+    sessionId: target.id,
+    ...(picked === CHOOSE_FOLDER ? {} : { targetDir: picked }),
+  });
+  ui.notify(result);
+  if (result.ok) await ui.refresh();
+}
+
 // ---- right-click menus ---------------------------------------------------------------------------
 
 export const PROJECT_ACTIONS = ["sessions", "new", "newWindow", "pin", "rename", "reveal", "delete"] as const;
@@ -150,7 +167,7 @@ export function isProjectAction(id: string | null): id is ProjectAction {
   return (PROJECT_ACTIONS as readonly string[]).includes(id ?? "");
 }
 
-export const SESSION_ACTIONS = ["resume", "resumeWindow", "pin", "rename", "copyId", "delete"] as const;
+export const SESSION_ACTIONS = ["resume", "resumeWindow", "pin", "rename", "copyId", "move", "delete"] as const;
 export type SessionAction = (typeof SESSION_ACTIONS)[number];
 export function isSessionAction(id: string | null): id is SessionAction {
   return (SESSION_ACTIONS as readonly string[]).includes(id ?? "");
@@ -184,6 +201,7 @@ export function sessionMenuItems(target: SessionInfo, t: Translate): MenuItemSpe
     { id: "pin", label: t("menu.pin"), checked: target.pinned },
     { id: "rename", label: t("menu.rename") },
     { id: "copyId", label: t("menu.copySessionId") },
+    { id: "move", label: t("menu.moveSession"), enabled: !target.live },
     { id: MENU_SEPARATOR, label: "" },
     { id: "delete", label: t("menu.delete"), enabled: !target.live },
   ];
@@ -195,6 +213,8 @@ export interface RowUi extends ProjectsUi {
   enterSessions(dir: string): void;
   /** Open the rename box on this row — a project's dir, or a session's id. */
   startRename(id: string): void;
+  /** Choose a project from a list, or another folder (CHOOSE_FOLDER); null when dismissed. */
+  pickProject(title: string, choices: PickChoice[]): Promise<string | null>;
 }
 
 /**
@@ -223,6 +243,7 @@ export async function runSessionAction(action: SessionAction, projectDir: string
       await api.copyText(target.id);
       ui.notify({ ok: true, message: ui.t("sessions.idCopied", { id: target.id }) });
       break;
+    case "move": await moveSession(projectDir, target, ui); break;
     case "delete": await deleteSession(projectDir, target, ui); break;
   }
 }
@@ -417,6 +438,78 @@ export function SessionPreview({ sessions, runs, onEnter, onContextMenu }: {
       ))}
       {runs}
     </>
+  );
+}
+
+/** What the picker resolves with for "another folder": a colon never appears in an encoded dir. */
+export const CHOOSE_FOLDER = ":folder";
+
+export interface PickChoice { dir: string; name: string; path: string }
+
+/**
+ * A project to move into, chosen from the list by typing and the arrows, or another folder. In the
+ * dialog's look, so it reads as the same window; a native menu has no search and no room for paths.
+ */
+export function ProjectPicker({ title, choices, onDone }: {
+  title: string;
+  choices: PickChoice[];
+  /** A project's dir, CHOOSE_FOLDER, or null when dismissed. */
+  onDone(result: string | null): void;
+}) {
+  const t = useText();
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  useReturnFocus();
+  const shown = useMemo(() => {
+    const words = query.trim().toLowerCase();
+    return words ? choices.filter((c) => `${c.name} ${c.path}`.toLowerCase().includes(words)) : choices;
+  }, [choices, query]);
+  const last = shown.length;                      // the "another folder" stop, always there
+  const pick = (at: number): void => onDone(at >= last ? CHOOSE_FOLDER : shown[at]!.dir);
+  const option = (at: number): string =>
+    `w-full text-left rounded-lg px-3 py-1.5 ${at === index ? "bg-ink-700" : "hover:bg-ink-700/60"}`;
+  return (
+    <div className="absolute inset-0 z-50 bg-ink-900/80 flex items-center justify-center p-6" onClick={() => onDone(null)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="card p-4 w-[26rem] max-w-full max-h-full flex flex-col"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Escape") { event.preventDefault(); onDone(null); }
+          else if (event.key === "ArrowDown") { event.preventDefault(); setIndex((at) => Math.min(at + 1, last)); }
+          else if (event.key === "ArrowUp") { event.preventDefault(); setIndex((at) => Math.max(at - 1, 0)); }
+          else if (event.key === "Enter") { event.preventDefault(); pick(index); }
+        }}
+      >
+        <h2 className="text-sm font-medium text-bone-100">{title}</h2>
+        <input
+          autoFocus
+          value={query}
+          spellCheck={false}
+          placeholder={t("picker.search")}
+          aria-label={t("picker.search")}
+          onChange={(event) => { setQuery(event.target.value); setIndex(0); }}
+          className="mt-3 w-full bg-ink-800 border border-ink-600 rounded-lg px-3 py-1.5 text-sm placeholder:text-bone-500 focus:border-accent/60"
+        />
+        <div role="listbox" aria-label={title} className="mt-2 min-h-0 overflow-auto space-y-0.5">
+          {shown.map((choice, at) => (
+            <button key={choice.dir} type="button" role="option" aria-selected={at === index}
+              className={option(at)} onMouseEnter={() => setIndex(at)} onClick={() => pick(at)}>
+              <div className="text-sm text-bone-100 truncate">{choice.name}</div>
+              <div className="text-[11px] text-bone-500 truncate">{choice.path}</div>
+            </button>
+          ))}
+          {shown.length === 0 ? <p className="px-3 py-2 text-xs text-bone-500">{t("picker.none")}</p> : null}
+          <button type="button" role="option" aria-selected={index === last}
+            className={`${option(last)} text-sm text-accent`} onMouseEnter={() => setIndex(last)} onClick={() => pick(last)}>
+            {t("picker.otherFolder")}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

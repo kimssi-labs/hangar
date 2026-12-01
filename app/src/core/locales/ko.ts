@@ -48,6 +48,7 @@ export const ko: Dictionary = {
   "menu.resume": "이어서 하기",
   "menu.resumeWindow": "새 창에서 이어서 하기",
   "menu.copySessionId": "세션 ID 복사",
+  "menu.moveSession": "다른 프로젝트로 이동…",
   "sessions.idCopied": "세션 ID를 복사했습니다 ({id})",
   "menu.pasteImage": "클립보드 이미지 저장, 경로 복사",
 
@@ -404,6 +405,10 @@ export const ko: Dictionary = {
   "dialog.deleteSession": "{name}을(를) 삭제할까요?",
   "dialog.deleteSession.detail": "대화 기록 파일이 디스크에서 지워집니다.",
   "dialog.deleteSession.detail.chain": "clear로 나뉜 이전 기록까지, 이 대화의 기록 파일 {count}개가 디스크에서 지워집니다.",
+  "dialog.moveSession": "{name}을(를) 옮길 곳",
+  "picker.search": "프로젝트 검색",
+  "picker.none": "다른 프로젝트가 없습니다",
+  "picker.otherFolder": "다른 폴더 선택…",
   "dialog.background": "{name} 세션이 백그라운드에서 실행 중입니다",
   "dialog.background.detail": "창이 없는 프로세스(pid {pid})가 이 세션을 잡고 있습니다. 그 프로세스를 종료하고 새 창에서 이어서 열까요?",
   "dialog.background.busy": "지금 작업 중입니다. 종료하면 진행 중인 응답이 끊깁니다.",

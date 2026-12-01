@@ -11,8 +11,8 @@ import type { Language } from "@core/i18n";
 import { gitMenuItems, isGitAction, runGitAction, useDirtyPatch, useGit } from "../features/git/ui";
 import {
   deleteProject, deleteSession, filterProjects, filterSessions, foldHeadless, indexOf, isProjectAction, isSessionAction, openSession,
-  ProjectPane, ProjectSearch, projectMenuItems, rename, runProjectAction, runSessionAction, SessionList, sessionMenuItems, SessionPreview,
-  useProjects,
+  ProjectPane, ProjectPicker, ProjectSearch, projectMenuItems, rename, runProjectAction, runSessionAction, SessionList, sessionMenuItems, SessionPreview,
+  useProjects, type PickChoice,
 } from "../features/projects/ui";
 import { useSettings } from "../features/settings/ui";
 import { UpdatePrompt, useUpdates } from "../features/updates/ui";
@@ -106,6 +106,8 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
   const [toast, setToast] = useState<Toast>(null);
   /** The dialog on screen, and the promise waiting on its answer. */
   const [dialog, setDialog] = useState<{ ask: Ask; settle: (result: AskResult) => void } | null>(null);
+  /** The project picker on screen, and the promise waiting on its choice. */
+  const [picker, setPicker] = useState<{ title: string; choices: PickChoice[]; settle: (dir: string | null) => void } | null>(null);
   // The payload is the settings feature's; the screen it is edited on is opened from here.
   const { settings, setSettings, load: loadSettings, save: saveSettings } = useSettings();
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
@@ -277,6 +279,11 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
       setDialog({ ask, settle: (result) => { setDialog(null); resolve(result); } });
     }), []);
 
+  const pickProject = useCallback((title: string, choices: PickChoice[]): Promise<string | null> =>
+    new Promise<string | null>((resolve) => {
+      setPicker({ title, choices, settle: (dir) => { setPicker(null); resolve(dir); } });
+    }), []);
+
   const notify = useCallback((result: { ok: boolean; message?: string }) => {
     if (!result.message) return;
     setToast({ text: result.message, tone: result.ok ? "ok" : "bad" });
@@ -390,11 +397,11 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
       { id: MENU_SEPARATOR, label: "" },
       { id: PASTE_IMAGE, label: t("menu.pasteImage") },
     ], t));
-    if (isProjectAction(choice)) await runProjectAction(choice, target, { ...rowUi, enterSessions, startRename: setEditing });
+    if (isProjectAction(choice)) await runProjectAction(choice, target, { ...rowUi, pickProject, enterSessions, startRename: setEditing });
     // Git's entries carry their own dialogs; this file only hands over what they need.
     else if (isGitAction(choice)) await runGitAction(choice, target, { ...rowUi, landOn });
     else if (choice === PASTE_IMAGE) notify(await api.pasteImage());
-  }, [rowUi, enterSessions, settings?.git.base, landOn, notify, t]);
+  }, [rowUi, pickProject, enterSessions, settings?.git.base, landOn, notify, t]);
 
   /** The right-click menu of a session row, on either screen it is listed on. */
   const sessionMenu = useCallback(async (projectDir: string, target: SessionInfo, index: number) => {
@@ -403,6 +410,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
     if (!isSessionAction(choice)) return;
     await runSessionAction(choice, projectDir, target, {
       ...rowUi,
+      pickProject,
       enterSessions,
       // The editor replaces the row on the sessions screen only, so the preview list gets there first.
       startRename: (id) => {
@@ -411,7 +419,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
         setEditing(id);
       },
     });
-  }, [rowUi, enterSessions, t]);
+  }, [rowUi, pickProject, enterSessions, t]);
 
   // The global shortcut can fire while another window has focus; its verdict still belongs here.
   usePasteResults(notify);
@@ -760,11 +768,11 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
   const searchBox = (target: EventTarget): boolean =>
     target === searchRef.current || (target instanceof HTMLInputElement && target.type === "search");
 
-  const prompting = !dialog && settings !== null && shouldPrompt(updates.state, {
+  const prompting = !dialog && !picker && settings !== null && shouldPrompt(updates.state, {
     now: Date.now(), snoozedUntil: settings.ui.updateSnoozeUntil, asked: updateAsked,
   });
   // While a question is on screen, nothing behind it takes a click, a key or the focus.
-  const behind = dialog || prompting || closingCount ? { inert: "" } : {};
+  const behind = dialog || picker || prompting || closingCount ? { inert: "" } : {};
 
   return (
     <div
@@ -1040,6 +1048,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
       </div>
 
       {dialog ? <Modal ask={dialog.ask} onDone={dialog.settle} /> : null}
+      {picker ? <ProjectPicker title={picker.title} choices={picker.choices} onDone={picker.settle} /> : null}
       {closingCount ? (
         <div role="status" aria-live="polite" data-testid="closing-sessions"
           className="absolute inset-0 z-50 bg-ink-900/85 flex flex-col items-center justify-center gap-3 p-6 text-center">
