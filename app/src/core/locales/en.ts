@@ -73,7 +73,7 @@ export const en = {
   "detail.sessions": "Sessions",
   "detail.lastUsed": "Last used",
   "detail.memory": "Memory",
-  "detail.memory.yes": "yes — deleting the project deletes it too",
+  "detail.memory.yes": "yes (deleting the project asks whether it goes too)",
   "detail.memory.no": "no",
   "detail.directory": "Directory",
   "detail.git": "Git",
