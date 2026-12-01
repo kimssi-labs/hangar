@@ -400,7 +400,7 @@ export const ko: Dictionary = {
   "dialog.create": "만들기",
   "dialog.deleteProject": "{name}을(를) 삭제할까요?",
   "dialog.deleteProject.detail": "세션 {count}개가 함께 사라집니다. Claude Code의 기록만 지워지며 코드는 그대로입니다.",
-  "dialog.deleteProject.memory": "memory 폴더도 함께 삭제됩니다.",
+  "dialog.deleteProject.memoryCheck": "memory 폴더도 삭제",
   "dialog.deleteSession": "{name}을(를) 삭제할까요?",
   "dialog.deleteSession.detail": "대화 기록 파일이 디스크에서 지워집니다.",
   "dialog.deleteSession.detail.chain": "clear로 나뉜 이전 기록까지, 이 대화의 기록 파일 {count}개가 디스크에서 지워집니다.",

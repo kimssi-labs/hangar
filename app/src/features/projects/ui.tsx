@@ -105,20 +105,22 @@ export async function rename(target: { projectDir: string; sessionId?: string },
   await ui.refresh();
 }
 
-/** Ask in the app's own dialog, then delete. */
+/**
+ * Ask in the app's own dialog, then delete. A project with memory gets a box, ticked on every
+ * opening: untick it to keep `memory/`, and the row with it, for the next session in that folder.
+ */
 export async function deleteProject(target: ProjectInfo, ui: ProjectsUi): Promise<void> {
   const { askUser, notify, refresh, t } = ui;
-  const yes = await askUser({
+  const answer = await askUser({
     title: t("dialog.deleteProject", { name: target.name }),
-    detail: [
-      t("dialog.deleteProject.detail", { count: target.sessions.length }),
-      target.hasMemory ? t("dialog.deleteProject.memory") : "",
-    ].filter(Boolean).join("\n"),
+    detail: t("dialog.deleteProject.detail", { count: target.sessions.length }),
+    check: target.hasMemory ? { label: t("dialog.deleteProject.memoryCheck"), initial: true } : undefined,
     confirm: t("dialog.delete"),
     danger: true,
   });
-  if (!yes) return;
-  const result = await api.deleteProject({ projectDir: target.dir });
+  if (!answer) return;
+  const keepMemory = typeof answer === "object" && !answer.checked;
+  const result = await api.deleteProject({ projectDir: target.dir, keepMemory });
   notify(result);
   if (result.ok) await refresh();
 }

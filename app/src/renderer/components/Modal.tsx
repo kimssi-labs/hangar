@@ -23,15 +23,17 @@ export interface Ask {
   secondary?: string;
   /** Red confirm button, for a question whose yes cannot be taken back. */
   danger?: boolean;
+  /** A box to tick before confirming; confirming then resolves `{ checked }` instead of `true`. */
+  check?: { label: string; initial: boolean };
 }
 
 /**
- * Resolves with the typed value, `true` for a plain confirmation, `false` for the second answer, or
- * null when dismissed.
+ * Resolves with the typed value, `true` for a plain confirmation, `{ checked }` for a confirmation
+ * with a box (`Ask.check`), `false` for the second answer, or null when dismissed.
  *
  * One resolution type for both shapes keeps the caller to a single `if`.
  */
-export type AskResult = string | true | false | null;
+export type AskResult = string | true | false | null | { checked: boolean };
 
 /**
  * Puts the keyboard back where it was before a question took it, once the question is gone.
@@ -49,6 +51,7 @@ export function useReturnFocus(): void {
 export function Modal({ ask, onDone }: { ask: Ask; onDone: (result: AskResult) => void }) {
   const t = useText();
   const [value, setValue] = useState(ask.input?.initial ?? "");
+  const [checked, setChecked] = useState(ask.check?.initial ?? false);
   const field = useRef<HTMLInputElement>(null);
   useReturnFocus();
 
@@ -57,7 +60,7 @@ export function Modal({ ask, onDone }: { ask: Ask; onDone: (result: AskResult) =
   useEffect(() => { field.current?.focus(); field.current?.select(); }, []);
 
   const confirm = (): void => {
-    if (!ask.input) onDone(true);
+    if (!ask.input) onDone(ask.check ? { checked } : true);
     else if (value.trim()) onDone(value.trim());
   };
 
@@ -108,6 +111,18 @@ export function Modal({ ask, onDone }: { ask: Ask; onDone: (result: AskResult) =
             onChange={(event) => setValue(event.target.value)}
             className="mt-3 w-full bg-ink-800 border border-ink-600 rounded-lg px-3 py-1.5 text-sm placeholder:text-bone-500 focus:border-accent/60"
           />
+        ) : null}
+        {ask.check ? (
+          <label className="mt-3 flex items-center gap-2 text-xs text-bone-200">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(event) => setChecked(event.target.checked)}
+              className="accent-accent"
+              data-testid="ask-check"
+            />
+            {ask.check.label}
+          </label>
         ) : null}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className="btn" onClick={() => onDone(null)}>{t("dialog.cancel")}</button>

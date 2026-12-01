@@ -391,7 +391,7 @@ export const en = {
   "dialog.create": "Create",
   "dialog.deleteProject": "Delete {name}?",
   "dialog.deleteProject.detail": "{count} session(s) go with it. Only Claude Code's history is deleted; your code is untouched.",
-  "dialog.deleteProject.memory": "Its memory/ folder goes too.",
+  "dialog.deleteProject.memoryCheck": "Delete the memory folder too",
   "dialog.deleteSession": "Delete {name}?",
   "dialog.deleteSession.detail": "The transcript is removed from disk.",
   "dialog.deleteSession.detail.chain": "All {count} transcripts of this conversation are removed from disk, including the ones /clear split off.",
