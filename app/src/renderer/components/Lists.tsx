@@ -451,10 +451,12 @@ function Field({ label, children, tone = "" }: { label: string; children: React.
   );
 }
 
-export function ProjectDetail({ project, worktrees = [] }: {
+export function ProjectDetail({ project, worktrees = [], onRelocate }: {
   project: ProjectInfo;
   /** Every checkout of this project's repository, the main one included. */
   worktrees?: Worktree[];
+  /** Point a project whose folder is gone at where it is now. */
+  onRelocate?(): void;
 }) {
   const t = useText();
   return (
@@ -464,6 +466,11 @@ export function ProjectDetail({ project, worktrees = [] }: {
       <Field label={t("detail.path")} tone={project.exists ? "" : "text-bad"}>
         {project.cwd ?? t("detail.pathUnknown")}
         {project.cwd && !project.exists ? t("detail.folderGone") : ""}
+        {project.cwd && !project.exists && onRelocate ? (
+          <button type="button" className="ml-1 text-accent hover:underline" onClick={onRelocate}>
+            {t("detail.changePath")}
+          </button>
+        ) : null}
       </Field>
       <Field label={t("detail.sessions")}>
         {project.sessions.length}
