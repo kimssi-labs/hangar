@@ -80,10 +80,14 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     return ids.some((id) => live.has(id));
   };
 
-  /** One move at a time: two at once could each take the other's files half way. */
+  /**
+   * One move at a time: two at once could each take the other's files half way. Opening or deleting
+   * waits too: a session opened or deleted under a move can end up split or lost.
+   */
   let moving = false;
+  const BUSY = "A move is still running.";
   async function alone(work: () => Promise<RelocateResult>): Promise<RelocateResult> {
-    if (moving) return { ok: false, message: "Another move is still running." };
+    if (moving) return { ok: false, message: BUSY };
     moving = true;
     try {
       return await work();
@@ -203,6 +207,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     scan: (since) => answer(since ?? null),
 
     openSession: async (request): Promise<OpenSessionResult> => {
+      if (moving) return { ok: false, message: BUSY };
       const project = find(request.projectDir);
       if (!project?.cwd) return { ok: false, message: "That project's folder is unknown." };
       if (!project.exists) return { ok: false, message: `Folder is gone: ${project.cwd}` };
@@ -249,6 +254,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
 
     // The window asks first, in its own dialog; nothing reaches these without that answer.
     deleteSession: async (request): Promise<ActionResult> => {
+      if (moving) return { ok: false, message: BUSY };
       const project = find(request.projectDir);
       const session = project?.sessions.find((s) => s.id === request.sessionId);
       if (!session) return { ok: false, message: "Session not found." };
@@ -259,12 +265,18 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     },
 
     deleteProject: async (request): Promise<ActionResult> => {
+      if (moving) return { ok: false, message: BUSY };
       const project = find(request.projectDir);
       if (!project) return { ok: false, message: "Project not found." };
       if (project.liveCount) return { ok: false, message: "A session in this project is running." };
       const keepMemory = request.keepMemory === true && project.hasMemory;
-      ctx.store.deleteProject(project, { keepMemory });
-      await scan();
+      try {
+        ctx.store.deleteProject(project, { keepMemory });
+      } catch (error) {
+        return { ok: false, message: `Could not delete: ${(error as Error).message}` };
+      } finally {
+        await scan();
+      }
       return { ok: true, message: keepMemory ? "Project deleted; its memory is kept." : "Project deleted." };
     },
 
@@ -278,19 +290,20 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
       if (!targetDir) {
         targetCwd = await pickFolder("Move the session to a folder", project.cwd);
         if (!targetCwd) return { ok: false };
-        targetDir = encodeProjectPath(targetCwd);
+        targetDir = ctx.store.folderName(encodeProjectPath(targetCwd));
       }
       if (targetDir === project.dir) return { ok: false, message: "The session is already in that project." };
       if (!targetCwd) return { ok: false, message: "That project's folder is unknown." };
       // The dialog may have stayed open a long time: ask the registry again before touching anything.
       if (running([...session.folded, session.id])) return { ok: false, message: "That session is running." };
-      if (!request.targetDir) ctx.store.addProject(targetCwd);   // a chosen folder becomes a project, as Add does
       try {
         const outcome = await ctx.store.moveSession(session, targetDir, targetCwd);
+        if (!request.targetDir) ctx.store.addProject(targetCwd);   // a chosen folder becomes a project, as Add does
         return { ok: true, message: `Moved ${session.title} to ${targetCwd}.${leftoverNote(outcome)}` };
       } catch (error) {
         return { ok: false, message: `Could not move: ${(error as Error).message}` };
       } finally {
+        host.forget([project.dir, targetDir]);
         await scan();
       }
     }),
@@ -303,7 +316,9 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
       const cwd = request.cwd ?? await pickFolder("Choose the project's new folder", project.cwd);
       if (!cwd) return { ok: false };
       if (cwd === project.cwd) return { ok: false, message: "That is already the project's folder." };
-      const dir = encodeProjectPath(cwd);
+      // As the disk names it: a path differing only in letter case is this project's own folder on
+      // Windows, and its cwd is rewritten in place.
+      const dir = ctx.store.folderName(encodeProjectPath(cwd));
       const there = dir === project.dir ? undefined : find(dir);
       // The dialog may have stayed open a long time: ask the registry again, for both projects.
       if (running(ids(project))) return { ok: false, message: "A session in this project is running." };
@@ -317,6 +332,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
       } catch (error) {
         return { ok: false, message: `Could not change the path: ${(error as Error).message}` };
       } finally {
+        host.forget([project.dir, dir]);
         await scan();
       }
     }),

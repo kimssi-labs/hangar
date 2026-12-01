@@ -80,7 +80,7 @@ export const ko: Dictionary = {
   "detail.sessions": "세션",
   "detail.lastUsed": "마지막 사용",
   "detail.memory": "memory 폴더",
-  "detail.memory.yes": "있음 — 프로젝트를 지우면 함께 삭제됩니다",
+  "detail.memory.yes": "있음 (프로젝트를 지울 때 함께 지울지 묻습니다)",
   "detail.memory.no": "없음",
   "detail.directory": "저장 폴더명",
   "detail.git": "Git",
