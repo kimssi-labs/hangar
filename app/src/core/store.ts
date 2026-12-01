@@ -683,8 +683,21 @@ export class Store {
     }
   }
 
-  deleteProject(project: ProjectInfo): void {
-    rmSync(join(this.paths.projects, project.dir), { recursive: true, force: true });
+  /**
+   * Delete a project's history. With `keepMemory` its `memory/` stays and the row stays with it,
+   * empty: a session started there again finds the memory, since the folder encodes to this dir.
+   */
+  deleteProject(project: ProjectInfo, options: { keepMemory?: boolean } = {}): void {
+    const dir = join(this.paths.projects, project.dir);
+    if (!options.keepMemory || !project.hasMemory) {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    }
+    for (const name of readdirSync(dir)) {
+      if (name !== MEMORY_DIR) rmSync(join(dir, name), { recursive: true, force: true });
+    }
+    if (project.cwd) this.config.saveAddedProject(project.dir, project.cwd);
+    this.forget(project.dir);
   }
 
   /**
