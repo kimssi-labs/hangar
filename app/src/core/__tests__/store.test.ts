@@ -439,3 +439,52 @@ describe("a conversation split by /clear", () => {
     expect(row?.title).toBe("번역기");
   });
 });
+
+/** A second project beside a fixture's, with one session of its own. */
+function secondProject(home: string): { cwd: string; dir: string; id: string } {
+  const cwd = join(home, "..", "Work", "Other");
+  const dir = encodeProjectPath(cwd);
+  const id = "22222222-3333-4444-5555-666666666666";
+  mkdirSync(join(home, "projects", dir), { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(home, "projects", dir, `${id}.jsonl`), [
+    JSON.stringify({ type: "user", cwd, sessionId: id, message: { content: "다른 일" }, origin: { kind: "human" } }),
+    JSON.stringify({ type: "assistant", message: { content: "…" } }),
+  ].join(LINE) + LINE);
+  return { cwd, dir, id };
+}
+
+describe("Store.moveSession", () => {
+  it("takes the folded transcripts and the custom title along; the target keeps its own path", async () => {
+    const { home, cwd, dir } = makeHome();
+    const project = join(home, "projects", dir);
+    const older = "a1a1a1a1-1111-2222-3333-444444444444";
+    const newer = "b2b2b2b2-1111-2222-3333-444444444444";
+    for (const [id, text] of [[older, "어제"], [newer, "오늘"]] as const) {
+      writeFileSync(join(project, `${id}.jsonl`), [
+        JSON.stringify({ type: "user", cwd, sessionId: id, message: { content: text }, origin: { kind: "human" } }),
+        JSON.stringify({ type: "assistant", message: { content: "…" } }),
+      ].join(LINE) + LINE);
+    }
+    mkdirSync(join(project, newer));
+    writeFileSync(join(project, newer, "custom-title.json"), JSON.stringify({ customTitle: "옮길 세션" }));
+    mkdirSync(join(home, "cache"), { recursive: true });
+    writeFileSync(join(home, "cache", "hangar-chains.json"), JSON.stringify({ chains: [{ from: older, to: newer }] }));
+    const target = secondProject(home);
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+    const row = store.scan().find((p) => p.dir === dir)!.sessions.find((s) => s.id === newer)!;
+    expect(row.folded).toEqual([older]);
+
+    const outcome = await store.moveSession(row, target.dir, target.cwd);
+
+    expect(outcome.leftovers).toEqual([]);
+    const after = store.scan();
+    const moved = after.find((p) => p.dir === target.dir)!;
+    expect(moved.cwd).toBe(target.cwd);
+    expect(moved.sessions.find((s) => s.id === newer)).toMatchObject({ title: "옮길 세션", continues: 1 });
+    expect(readFileSync(join(home, "projects", target.dir, `${older}.jsonl`), "utf8")).toContain(JSON.stringify(target.cwd));
+    expect(after.find((p) => p.dir === dir)!.sessions.map((s) => s.id)).not.toContain(newer);
+    expect(existsSync(join(project, `${older}.jsonl`))).toBe(false);
+    expect(existsSync(join(project, "memory"))).toBe(true);           // memory is the project's, it stays
+  });
+});
