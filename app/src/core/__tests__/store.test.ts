@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -487,6 +487,17 @@ describe("Store.moveSession", () => {
     expect(existsSync(join(project, `${older}.jsonl`))).toBe(false);
     expect(existsSync(join(project, "memory"))).toBe(true);           // memory is the project's, it stays
   });
+
+  it("refuses a session that started running since the last scan", async () => {
+    const { home, dir, sessionId } = makeHome();
+    const target = secondProject(home);
+    const store = new Store(home, { isAlive: (pid) => pid === 4242, folderExists: () => true });
+    const row = store.scan().find((p) => p.dir === dir)!.sessions[0]!;
+    writeFileSync(join(home, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId }));
+
+    await expect(store.moveSession(row, target.dir, target.cwd)).rejects.toThrow(/running/);
+    expect(existsSync(join(home, "projects", dir, `${sessionId}.jsonl`))).toBe(true);
+  });
 });
 
 describe("Store.relocateProject", () => {
@@ -525,6 +536,46 @@ describe("Store.relocateProject", () => {
     const memory = join(home, "projects", target.dir, "memory");
     expect(readFileSync(join(memory, "MEMORY.md"), "utf8")).toBe("theirs");
     expect(readFileSync(join(memory, `MEMORY.from-${dir}.md`), "utf8")).toBe("old");
+  });
+
+  it("refuses when a transcript on disk, newer than the last scan, belongs to a running session", async () => {
+    const { home, cwd, dir } = makeHome();
+    const store = new Store(home, { isAlive: (pid) => pid === 4242, folderExists: () => true });
+    const project = store.scan()[0]!;
+    const late = "c3c3c3c3-1111-2222-3333-444444444444";
+    writeFileSync(join(home, "projects", dir, `${late}.jsonl`), `${JSON.stringify({ type: "user", cwd, sessionId: late })}\n`);
+    writeFileSync(join(home, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId: late }));
+
+    await expect(store.relocateProject(project, join(home, "..", "Work", "Moved"))).rejects.toThrow(/running/);
+    expect(existsSync(join(home, "projects", dir, `${late}.jsonl`))).toBe(true);
+  });
+
+  // NTFS: `-Demo` and `-demo` are one folder. Merging it into itself and then removing "the old
+  // folder" deleted the project, memory included.
+  it.runIf(process.platform === "win32")("rewrites in place when the new path differs only in letter case", async () => {
+    const { home, cwd, dir, sessionId } = makeHome();
+    writeFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "precious");
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+    const newCwd = cwd.replace(/Demo$/, "demo");
+
+    await store.relocateProject(store.scan()[0]!, newCwd);
+
+    expect(readdirSync(join(home, "projects", dir, "memory"))).toEqual(["MEMORY.md"]);
+    expect(readFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "utf8")).toBe("precious");
+    const [project] = store.scan();
+    expect(project).toMatchObject({ dir, cwd: newCwd });
+    expect(project!.sessions.map((s) => s.id)).toEqual([sessionId]);
+  });
+
+  it.runIf(process.platform === "win32")("keeps a project with no sessions when the new path differs only in letter case", async () => {
+    const { home, cwd, dir, sessionId } = makeHome();
+    rmSync(join(home, "projects", dir, `${sessionId}.jsonl`));
+    writeFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "precious");
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+
+    await store.relocateProject(store.scan()[0]!, cwd.replace(/Demo$/, "demo"));
+
+    expect(readFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "utf8")).toBe("precious");
   });
 });
 

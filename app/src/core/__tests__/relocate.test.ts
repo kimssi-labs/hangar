@@ -98,12 +98,27 @@ describe("moveTranscripts", () => {
     const { fromDir, toDir } = folders(["a"]);
     await expect(moveTranscripts(["a", "missing"], fromDir, toDir, FROM, TO)).rejects.toThrow();
     expect(existsSync(join(fromDir, "a.jsonl"))).toBe(true);
+    expect(existsSync(toDir)).toBe(false);                            // a folder it made is not left empty
+  });
+
+  it("leaves a target folder that was there before a failure", async () => {
+    const { fromDir, toDir } = folders(["a"]);
+    mkdirSync(toDir);
+    await expect(moveTranscripts(["a", "missing"], fromDir, toDir, FROM, TO)).rejects.toThrow();
     expect(readdirSync(toDir)).toEqual([]);
   });
 
   it("rewrites in place when both paths encode to the same folder", async () => {
     const { fromDir } = folders(["a"]);
     await moveTranscripts(["a"], fromDir, fromDir, FROM, TO);
+    expect(readFileSync(join(fromDir, "a.jsonl"), "utf8")).toContain(cwdPair(TO));
+    expect(existsSync(join(fromDir, "a", "custom-title.json"))).toBe(true);
+  });
+
+  // NTFS: a folder named in another letter case is the same folder, not a second one to move into.
+  it.runIf(process.platform === "win32")("rewrites in place when the target is the same folder in another case", async () => {
+    const { fromDir } = folders(["a"]);
+    await moveTranscripts(["a"], fromDir, join(fromDir, "..", "FROM"), FROM, TO);
     expect(readFileSync(join(fromDir, "a.jsonl"), "utf8")).toContain(cwdPair(TO));
     expect(existsSync(join(fromDir, "a", "custom-title.json"))).toBe(true);
   });
@@ -127,6 +142,19 @@ describe("mergeMemory", () => {
     await mergeMemory(join(root, "from"), join(root, "to"), "C--Old");
     expect(readFileSync(join(root, "to", "MEMORY.md"), "utf8")).toBe("theirs");
     expect(readFileSync(join(root, "to", "MEMORY.from-C--Old.md"), "utf8")).toBe("old");
+  });
+
+  it("never overwrites an earlier saved copy from the same project", async () => {
+    const root = mkdtempSync(join(tmpdir(), "hangar-memory-"));
+    mkdirSync(join(root, "from"));
+    mkdirSync(join(root, "to"));
+    writeFileSync(join(root, "to", "MEMORY.md"), "theirs");
+    writeFileSync(join(root, "from", "MEMORY.md"), "first");
+    await mergeMemory(join(root, "from"), join(root, "to"), "C--Old");
+    writeFileSync(join(root, "from", "MEMORY.md"), "second");
+    await mergeMemory(join(root, "from"), join(root, "to"), "C--Old");
+    expect(readFileSync(join(root, "to", "MEMORY.from-C--Old.md"), "utf8")).toBe("first");
+    expect(readFileSync(join(root, "to", "MEMORY.from-C--Old-2.md"), "utf8")).toBe("second");
   });
 
   it("does nothing when there is no memory to merge", async () => {
