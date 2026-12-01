@@ -663,8 +663,10 @@ export class Store {
    * started from it instead of from a terminal. Once one has run, the transcript's cwd takes over.
    */
   addProject(cwd: string): string {
-    const dir = encodeProjectPath(cwd);
-    mkdirSync(join(this.paths.projects, dir), { recursive: true });
+    const encoded = encodeProjectPath(cwd);
+    mkdirSync(join(this.paths.projects, encoded), { recursive: true });
+    // On Windows the folder may already be there under other letter case: note it by that name.
+    const dir = this.folderName(encoded);
     this.config.saveAddedProject(dir, cwd);
     return dir;
   }
