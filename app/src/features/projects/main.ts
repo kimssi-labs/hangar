@@ -81,8 +81,8 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
   };
 
   /**
-   * One move at a time: two at once could each take the other's files half way. Opening or deleting
-   * waits too: a session opened or deleted under a move can end up split or lost.
+   * One move at a time: two at once could each take the other's files half way. Opening, deleting,
+   * renaming and reopening wait too: each touches files or names a move is rewriting.
    */
   let moving = false;
   const BUSY = "A move is still running.";
@@ -236,6 +236,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     },
 
     renameSession: async (request): Promise<ActionResult> => {
+      if (moving) return { ok: false, message: BUSY };
       const project = find(request.projectDir);
       const session = project?.sessions.find((s) => s.id === request.sessionId);
       if (!session) return { ok: false, message: "Session not found." };
@@ -245,6 +246,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     },
 
     renameProject: async (request): Promise<ActionResult> => {
+      if (moving) return { ok: false, message: BUSY };
       const project = find(request.projectDir);
       if (!project) return { ok: false, message: "Project not found." };
       ctx.store.renameProject(project, request.title);
@@ -359,6 +361,8 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     restorable: () => restorable(offer, projects),
 
     restoreSessions: async (open): Promise<ActionResult> => {
+      // Kept on offer, so the reopen can be asked for again once the move is done.
+      if (open && moving) return { ok: false, message: BUSY };
       const wanted = restorable(offer, projects);
       if (!open) openSessions.forget(offer);
       offer = [];
