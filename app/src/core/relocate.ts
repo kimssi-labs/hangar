@@ -6,9 +6,14 @@
  * bytes: nothing is decoded or re-encoded, and only the `"cwd":"…"` pairs change. Inside a JSON
  * string a quote is always escaped, so that byte sequence can only be a real `cwd` key.
  */
-import { readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
 
 const TMP_EXT = ".tmp";
+const TRANSCRIPT_EXT = ".jsonl";
+/** Folders and files copied with their times, so nothing reads as touched just now. */
+const COPY = { recursive: true, preserveTimestamps: true } as const;
 const CWD_KEY = '"cwd":';
 const DRIVE = /^[A-Za-z]:/;
 
@@ -53,5 +58,68 @@ export async function rewriteTranscript(src: string, dst: string, fromCwd: strin
   } catch (error) {
     await rm(tmp, { force: true });
     throw error;
+  }
+}
+
+/** What a move could not finish: originals still there because removing them failed. */
+export interface MoveOutcome { leftovers: string[] }
+
+/**
+ * Move sessions — each `<id>.jsonl` with its `<id>/` folder — from `fromDir` to `toDir`.
+ *
+ * Everything is in place before any original is removed: a failure on the way removes what was
+ * made and leaves the originals as they were. Two paths that encode to one folder (`C:\a b` and
+ * `C:\a-b`) are the same folder, and the transcripts are rewritten where they are.
+ */
+export async function moveTranscripts(
+  ids: string[], fromDir: string, toDir: string, fromCwd: string | null, toCwd: string,
+): Promise<MoveOutcome> {
+  const inPlace = fromDir === toDir;
+  const taken = inPlace ? undefined : ids.find((id) => existsSync(join(toDir, id + TRANSCRIPT_EXT)) || existsSync(join(toDir, id)));
+  if (taken) throw new Error(`Session ${taken} is already there.`);
+  await mkdir(toDir, { recursive: true });
+  const made: string[] = [];
+  try {
+    for (const id of ids) {
+      const dst = join(toDir, id + TRANSCRIPT_EXT);
+      // ponytail: in place there is nothing to roll back to; a failure part way leaves some rewritten.
+      await rewriteTranscript(join(fromDir, id + TRANSCRIPT_EXT), dst, fromCwd, toCwd);
+      if (inPlace) continue;
+      made.push(dst);
+      const sidecar = join(fromDir, id);
+      if (existsSync(sidecar)) {
+        made.push(join(toDir, id));
+        await cp(sidecar, join(toDir, id), COPY);
+      }
+    }
+  } catch (error) {
+    await Promise.all(made.map((path) => rm(path, { recursive: true, force: true })));
+    throw error;
+  }
+  if (inPlace) return { leftovers: [] };
+  const leftovers: string[] = [];
+  for (const id of ids) {
+    for (const path of [join(fromDir, id + TRANSCRIPT_EXT), join(fromDir, id)]) {
+      try {
+        await rm(path, { recursive: true, force: true });
+      } catch {
+        leftovers.push(path);
+      }
+    }
+  }
+  return { leftovers };
+}
+
+/**
+ * Copy a project's memory into another's. A name both have keeps the target's file; the old one is
+ * saved beside it as `<name>.from-<tag><ext>`. The caller removes the old folder afterwards.
+ */
+export async function mergeMemory(fromMem: string, toMem: string, tag: string): Promise<void> {
+  if (!existsSync(fromMem)) return;
+  await mkdir(toMem, { recursive: true });
+  for (const name of await readdir(fromMem)) {
+    const ext = extname(name);
+    const target = existsSync(join(toMem, name)) ? `${basename(name, ext)}.from-${tag}${ext}` : name;
+    await cp(join(fromMem, name), join(toMem, target), COPY);
   }
 }
