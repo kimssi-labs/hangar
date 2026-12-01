@@ -19,7 +19,8 @@ import { scanAll, scanState, type ScanState } from "./scanAll.js";
 /** Set in `workerData` by the host, so importing this module anywhere else starts nothing. */
 export const SCAN_WORKER_MARK = "hangarScanWorker";
 
-export type ScanCommand = { kind: "scan"; id: number } | { kind: "watch" };
+/** `forget`: project folders whose files the main thread just moved or rewrote (Store.forget). */
+export type ScanCommand = { kind: "scan"; id: number } | { kind: "watch" } | { kind: "forget"; dirs: string[] };
 
 export type ScanReply =
   | { id: number; signature: string; projects?: ProjectInfo[]; full: boolean; ms: number }
@@ -41,8 +42,12 @@ export function scanner(): Scanner {
   return { store: new Store(undefined, { config }), config, state: scanState(), held: null };
 }
 
-/** One command, answered. Never throws. */
-export function handle(command: ScanCommand, from: Scanner): ScanReply | LiveReply {
+/** One command, answered (a `forget` needs no answer). Never throws. */
+export function handle(command: ScanCommand, from: Scanner): ScanReply | LiveReply | null {
+  if (command.kind === "forget") {
+    for (const dir of command.dirs) from.store.forget(dir);
+    return null;
+  }
   if (command.kind === "watch") {
     try {
       from.store.watchRegistry();
@@ -67,6 +72,7 @@ if (parentPort && (workerData as Record<string, unknown> | null)?.[SCAN_WORKER_M
   const port = parentPort;
   const own = scanner();
   port.on("message", (command: ScanCommand) => {
-    port.postMessage(handle(command, own));
+    const reply = handle(command, own);
+    if (reply) port.postMessage(reply);
   });
 }

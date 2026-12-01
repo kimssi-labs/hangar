@@ -41,6 +41,7 @@ const { Store } = await import("../../../core/store.js");
 const { register } = await import("../main.js");
 const { scanState } = await import("../scanAll.js");
 const { handle } = await import("../scanWorker.js");
+const { scanHost } = await import("../scanHost.js");
 
 const scratch = mkdtempSync(join(tmpdir(), "hangar-scanhost-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -124,5 +125,42 @@ describe("the worker's answer", () => {
     const second = handle({ kind: "scan", id: 2 }, from);
     expect(second && "signature" in second && second.signature).toBe(first && "signature" in first && first.signature);
     expect(second && "projects" in second).toBe(false);
+  });
+
+  // The scan runs on the worker's own Store: what the main thread's Store forgets after rewriting a
+  // folder must be forgotten there too, or an in-place path change shows the old path until restart.
+  it("forgets a folder the main thread rewrote, so the new path shows", async () => {
+    const home = join(root, "forget", ".claude");
+    const oldCwd = join(root, "forget", "a b");
+    const newCwd = join(root, "forget", "a-b");
+    const dir = encodeProjectPath(oldCwd);
+    expect(encodeProjectPath(newCwd)).toBe(dir);
+    mkdirSync(join(home, "projects", dir), { recursive: true });
+    const id = "11111111-1111-2222-3333-555555555555";
+    const first = { type: "user", cwd: oldCwd, sessionId: id, message: { content: "hi" } };
+    writeFileSync(join(home, "projects", dir, `${id}.jsonl`), `${JSON.stringify(first)}\n`);
+    const config = new ConfigStore(home);
+    const from: Scanner = { store: new Store(home, { config }), config, state: scanState(), held: null };
+    const before = handle({ kind: "scan", id: 1 }, from);
+    expect(before && "projects" in before && before.projects?.[0]?.cwd).toBe(oldCwd);
+
+    const main = new Store(home, { config, isAlive: () => false });
+    await main.relocateProject(main.scan()[0]!, newCwd);
+    handle({ kind: "forget", dirs: [dir] }, from);
+
+    const after = handle({ kind: "scan", id: 2 }, from);
+    expect(after && "projects" in after && after.projects?.[0]?.cwd).toBe(newCwd);
+  });
+});
+
+describe("forgetting a rewritten folder", () => {
+  it("is passed to the worker, where the scan's caches live", async () => {
+    const host = scanHost({} as never, {} as never);
+    const scanned = host.scan();
+    await settle();
+    workers[0]?.answer("a");
+    await scanned;
+    host.forget(["a", "b"]);
+    expect(workers[0]?.asked.at(-1)).toEqual({ kind: "forget", dirs: ["a", "b"] });
   });
 });
