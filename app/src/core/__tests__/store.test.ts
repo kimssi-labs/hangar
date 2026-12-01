@@ -527,3 +527,19 @@ describe("Store.relocateProject", () => {
     expect(readFileSync(join(memory, `MEMORY.from-${dir}.md`), "utf8")).toBe("old");
   });
 });
+
+describe("deleting a project but keeping its memory", () => {
+  it("leaves a row with no sessions, its path and its memory", () => {
+    const { home, cwd, dir } = makeHome();
+    // Nothing else names the folder: the row must be kept by the app's own note.
+    writeFileSync(join(home, "..", ".claude.json"), JSON.stringify({ projects: {} }));
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+
+    store.deleteProject(store.scan()[0]!, { keepMemory: true });
+
+    const [project] = store.scan();
+    expect(project).toMatchObject({ dir, cwd, hasMemory: true });
+    expect(project!.sessions).toHaveLength(0);
+    expect(existsSync(join(home, "projects", dir, "memory"))).toBe(true);
+  });
+});
