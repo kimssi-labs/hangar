@@ -488,3 +488,42 @@ describe("Store.moveSession", () => {
     expect(existsSync(join(project, "memory"))).toBe(true);           // memory is the project's, it stays
   });
 });
+
+describe("Store.relocateProject", () => {
+  it("moves every transcript and the memory to the new folder, with its name and pin", async () => {
+    const { home, dir, sessionId } = makeHome();
+    writeFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "- 기억");
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+    store.renameProject(store.scan()[0]!, "데모");
+    new ConfigStore(home).togglePin("projects", dir);
+    const newCwd = join(home, "..", "Work", "Moved");
+
+    const outcome = await store.relocateProject(store.scan()[0]!, newCwd);
+
+    expect(outcome.leftovers).toEqual([]);
+    const newDir = encodeProjectPath(newCwd);
+    expect(existsSync(join(home, "projects", dir))).toBe(false);
+    const [project] = store.scan();
+    expect(project).toMatchObject({ dir: newDir, cwd: newCwd, name: "데모", pinned: true, hasMemory: true });
+    expect(project!.sessions.map((s) => s.id)).toEqual([sessionId]);
+    expect(readFileSync(join(home, "projects", newDir, "memory", "MEMORY.md"), "utf8")).toBe("- 기억");
+  });
+
+  it("merges into a project already there, keeping its memory file and the old one beside it", async () => {
+    const { home, dir, sessionId } = makeHome();
+    writeFileSync(join(home, "projects", dir, "memory", "MEMORY.md"), "old");
+    const target = secondProject(home);
+    mkdirSync(join(home, "projects", target.dir, "memory"));
+    writeFileSync(join(home, "projects", target.dir, "memory", "MEMORY.md"), "theirs");
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true });
+
+    await store.relocateProject(store.scan().find((p) => p.dir === dir)!, target.cwd);
+
+    const merged = store.scan();
+    expect(merged.map((p) => p.dir)).toEqual([target.dir]);
+    expect(merged[0]!.sessions.map((s) => s.id).sort()).toEqual([sessionId, target.id].sort());
+    const memory = join(home, "projects", target.dir, "memory");
+    expect(readFileSync(join(memory, "MEMORY.md"), "utf8")).toBe("theirs");
+    expect(readFileSync(join(memory, `MEMORY.from-${dir}.md`), "utf8")).toBe("old");
+  });
+});

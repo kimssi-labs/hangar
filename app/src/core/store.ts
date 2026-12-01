@@ -5,15 +5,15 @@
  * real folder only exists inside its transcripts, a session's title can come from three places, and
  * a "live" session is a pid that still exists — the registry file outlives the process.
  */
-import { closeSync, mkdirSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync, appendFileSync, type Stats } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync, appendFileSync, type Stats } from "node:fs";
 import { createHash } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, cp } from "node:fs/promises";
 import { basename, dirname, join, sep, win32 } from "node:path";
 
 import { ConfigStore, fileSignature } from "./config.js";
 import { parseJsonl, readJson, writeJson } from "./json.js";
 import { encodeProjectPath, homePaths, type HomePaths } from "./paths.js";
-import { moveTranscripts, type MoveOutcome } from "./relocate.js";
+import { mergeMemory, moveTranscripts, type MoveOutcome } from "./relocate.js";
 import { foldClears, type SessionWithOrigin } from "./sessionChain.js";
 import { type RegistryEntry, SessionLinks } from "./sessionLinks.js";
 import { factsFrom, previousSession, type TranscriptFacts } from "./transcript.js";
@@ -697,6 +697,53 @@ export class Store {
       join(this.paths.projects, targetDir), this.transcriptCwd(session.file), targetCwd);
     this.forget(basename(fromDir));
     this.forget(targetDir);
+    return outcome;
+  }
+
+  /**
+   * Point a project at a new folder: every transcript rewritten into the folder that path encodes
+   * to, the memory merged, the alias and pin carried over, the old folder removed.
+   *
+   * Memory and anything else are copied first and the transcripts moved after, so a failure part
+   * way leaves copies behind but never loses a file. A target that already holds a project is
+   * merged into; the caller asks before that.
+   */
+  async relocateProject(project: ProjectInfo, newCwd: string): Promise<MoveOutcome> {
+    const fromDir = join(this.paths.projects, project.dir);
+    const dir = encodeProjectPath(newCwd);
+    const toDir = join(this.paths.projects, dir);
+    const entries = readdirSync(fromDir, { withFileTypes: true });
+    const ids = entries.filter((e) => e.isFile() && e.name.endsWith(TRANSCRIPT_EXT)).map((e) => idOf(e.name));
+    const moving = new Set(ids);
+    if (toDir !== fromDir) {
+      mkdirSync(toDir, { recursive: true });
+      for (const entry of entries) {
+        if (entry.name === MEMORY_DIR) {
+          await mergeMemory(join(fromDir, MEMORY_DIR), join(toDir, MEMORY_DIR), project.dir);
+        } else if (!entry.name.endsWith(TRANSCRIPT_EXT) && !moving.has(entry.name) && !existsSync(join(toDir, entry.name))) {
+          await cp(join(fromDir, entry.name), join(toDir, entry.name), { recursive: true, preserveTimestamps: true });
+        }
+      }
+    }
+    const outcome = await moveTranscripts(ids, fromDir, toDir, project.cwd, newCwd);
+    if (toDir !== fromDir && !outcome.leftovers.length) rmSync(fromDir, { recursive: true, force: true });
+
+    const aliases = this.config.aliases();
+    const oldKey = project.cwd ?? project.dir;
+    if (aliases[oldKey] && !aliases[newCwd]) {
+      aliases[newCwd] = aliases[oldKey];
+      delete aliases[oldKey];
+      this.config.saveAliases(aliases);
+    }
+    const pins = this.config.pins().projects;
+    if (dir !== project.dir && pins.includes(project.dir)) {
+      this.config.togglePin("projects", project.dir);
+      if (!pins.includes(dir)) this.config.togglePin("projects", dir);
+    }
+    // A project with no transcript has nothing else that names its folder.
+    this.config.saveAddedProject(dir, newCwd);
+    this.forget(project.dir);
+    this.forget(dir);
     return outcome;
   }
 
