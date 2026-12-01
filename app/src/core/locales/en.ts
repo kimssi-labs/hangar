@@ -41,6 +41,7 @@ export const en = {
   "menu.resume": "Resume",
   "menu.resumeWindow": "Resume in a new window",
   "menu.copySessionId": "Copy session ID",
+  "menu.moveSession": "Move to another project…",
   "sessions.idCopied": "Copied session ID {id}",
   "menu.pasteImage": "Save the clipboard image, copy its path",
 
@@ -395,6 +396,10 @@ export const en = {
   "dialog.deleteSession": "Delete {name}?",
   "dialog.deleteSession.detail": "The transcript is removed from disk.",
   "dialog.deleteSession.detail.chain": "All {count} transcripts of this conversation are removed from disk, including the ones /clear split off.",
+  "dialog.moveSession": "Move {name} to",
+  "picker.search": "Search projects",
+  "picker.none": "No other project",
+  "picker.otherFolder": "Choose another folder…",
   "dialog.background": "{name} is running in the background",
   "dialog.background.detail": "A process without a window (pid {pid}) holds this session. Stop it and continue in a new window?",
   "dialog.background.busy": "It is working right now: stopping it cuts off the response in progress.",
