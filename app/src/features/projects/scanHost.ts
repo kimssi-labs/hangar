@@ -29,6 +29,12 @@ export interface ScanHost {
   scan(): Promise<ScanResult>;
   /** Note a session that changed hands — done where the scan runs, whose links file it is. */
   watchRegistry(): void;
+  /**
+   * Project folders whose files were just moved or rewritten: the worker's Store, which does the
+   * scans, drops what it cached about them. Without a worker the scans run on the Store that did
+   * the moving, which has forgotten them already.
+   */
+  forget(dirs: string[]): void;
 }
 
 export function scanHost(
@@ -125,5 +131,9 @@ export function scanHost(
     else onLive((handle({ kind: "watch" }, local) as LiveReply).live);
   }
 
-  return { scan, watchRegistry };
+  function forget(dirs: string[]): void {
+    worker?.postMessage({ kind: "forget", dirs } satisfies ScanCommand);
+  }
+
+  return { scan, watchRegistry, forget };
 }
