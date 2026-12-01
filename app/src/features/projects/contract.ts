@@ -26,6 +26,28 @@ export interface RenameRequest {
 export interface DeleteRequest {
   projectDir: string;
   sessionId?: string;
+  /** A project only: keep its `memory/` folder, and the row with it. */
+  keepMemory?: boolean;
+}
+
+export interface MoveSessionRequest {
+  projectDir: string;
+  sessionId: string;
+  /** The project to move into; absent, main asks for a folder, which becomes a project. */
+  targetDir?: string;
+}
+
+export interface RelocateRequest {
+  projectDir: string;
+  /** The new folder; absent, main asks for one. */
+  cwd?: string;
+  /** The page asked, and the user agreed to merge into the project already at `cwd`. */
+  merge?: boolean;
+}
+
+/** How a relocation went. `needsMerge`: a project is already there; ask, then call again with `cwd, merge`. */
+export interface RelocateResult extends ActionResult {
+  needsMerge?: { cwd: string; sessions: number };
 }
 
 export interface PinRequest {
@@ -57,6 +79,10 @@ export const projectsContract = {
   renameProject: invoke<RenameRequest, ActionResult>("project:rename"),
   deleteSession: invoke<DeleteRequest, ActionResult>("session:delete"),
   deleteProject: invoke<DeleteRequest, ActionResult>("project:delete"),
+  /** Move a closed session (and what /clear folded under it) into another project. */
+  moveSession: invoke<MoveSessionRequest, ActionResult>("session:move"),
+  /** Point a project at a new folder, merging into a project already there once agreed. */
+  relocateProject: invoke<RelocateRequest, RelocateResult>("project:relocate"),
   /** Show the project's folder in the file manager. */
   revealProject: invoke<string, ActionResult>("project:reveal"),
   /** Opens the folder picker; resolves with the new project's dir, or ok:false when nothing was chosen. */
