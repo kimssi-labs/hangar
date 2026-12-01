@@ -202,6 +202,18 @@ describe("Store.addProject", () => {
     expect(added?.name).toBe("Fresh");
     expect(added?.sessions).toHaveLength(0);
   });
+
+  it.runIf(process.platform === "win32")("notes a folder that differs only in letter case under its name on disk", () => {
+    const { home, cwd, dir } = makeHome();
+    const config = new ConfigStore(home);
+    const store = new Store(home, { isAlive: () => false, folderExists: () => true, config });
+
+    const added = store.addProject(cwd.replace(/Demo$/, "demo"));
+
+    expect(added).toBe(dir);
+    // A key spelled the other way names no folder in the listing and would never be cleaned up.
+    expect(Object.keys(config.addedProjects())).toEqual([dir]);
+  });
 });
 
 describe("titles come from the transcript, not the history file", () => {
