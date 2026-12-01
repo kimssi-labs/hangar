@@ -91,6 +91,8 @@ describe("the surface the page can reach", () => {
       renameProject: "invoke project:rename",
       deleteSession: "invoke session:delete",
       deleteProject: "invoke project:delete",
+      moveSession: "invoke session:move",
+      relocateProject: "invoke project:relocate",
       revealProject: "invoke project:reveal",
       addProject: "invoke project:add",
       togglePin: "invoke pin:toggle",
