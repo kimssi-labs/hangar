@@ -6,8 +6,8 @@
  * bytes: nothing is decoded or re-encoded, and only the `"cwd":"…"` pairs change. Inside a JSON
  * string a quote is always escaped, so that byte sequence can only be a real `cwd` key.
  */
-import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { existsSync, realpathSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rename, rm, rmdir, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 
 const TMP_EXT = ".tmp";
@@ -16,6 +16,21 @@ const TRANSCRIPT_EXT = ".jsonl";
 const COPY = { recursive: true, preserveTimestamps: true } as const;
 const CWD_KEY = '"cwd":';
 const DRIVE = /^[A-Za-z]:/;
+
+/**
+ * A path as the filesystem itself spells it, or as given when it is not there.
+ *
+ * Folder identity is decided by this, never by comparing strings: on Windows `-MyProj` and
+ * `-myproj` are one folder, and treating them as two merged a project into itself and then
+ * removed "the old folder", which was the project.
+ */
+export function onDisk(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
 
 /** The spellings of a path a transcript may carry: Windows writes the drive letter either way. */
 function spellings(cwd: string): string[] {
@@ -74,9 +89,10 @@ export interface MoveOutcome { leftovers: string[] }
 export async function moveTranscripts(
   ids: string[], fromDir: string, toDir: string, fromCwd: string | null, toCwd: string,
 ): Promise<MoveOutcome> {
-  const inPlace = fromDir === toDir;
+  const inPlace = onDisk(fromDir) === onDisk(toDir);
   const taken = inPlace ? undefined : ids.find((id) => existsSync(join(toDir, id + TRANSCRIPT_EXT)) || existsSync(join(toDir, id)));
   if (taken) throw new Error(`Session ${taken} is already there.`);
+  const created = !existsSync(toDir);
   await mkdir(toDir, { recursive: true });
   const made: string[] = [];
   try {
@@ -94,6 +110,7 @@ export async function moveTranscripts(
     }
   } catch (error) {
     await Promise.all(made.map((path) => rm(path, { recursive: true, force: true })));
+    if (created) await rmdir(toDir).catch(() => undefined);           // only while empty
     throw error;
   }
   if (inPlace) return { leftovers: [] };
@@ -112,14 +129,18 @@ export async function moveTranscripts(
 
 /**
  * Copy a project's memory into another's. A name both have keeps the target's file; the old one is
- * saved beside it as `<name>.from-<tag><ext>`. The caller removes the old folder afterwards.
+ * saved beside it as `<name>.from-<tag><ext>`, or `<name>.from-<tag>-2<ext>` and on when an earlier
+ * merge already saved one: no file is ever overwritten. The caller removes the old folder afterwards.
  */
 export async function mergeMemory(fromMem: string, toMem: string, tag: string): Promise<void> {
   if (!existsSync(fromMem)) return;
   await mkdir(toMem, { recursive: true });
   for (const name of await readdir(fromMem)) {
     const ext = extname(name);
-    const target = existsSync(join(toMem, name)) ? `${basename(name, ext)}.from-${tag}${ext}` : name;
+    let target = name;
+    for (let n = 1; existsSync(join(toMem, target)); n += 1) {
+      target = `${basename(name, ext)}.from-${tag}${n > 1 ? `-${n}` : ""}${ext}`;
+    }
     await cp(join(fromMem, name), join(toMem, target), COPY);
   }
 }

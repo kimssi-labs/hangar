@@ -13,7 +13,7 @@ import { basename, dirname, join, sep, win32 } from "node:path";
 import { ConfigStore, fileSignature } from "./config.js";
 import { parseJsonl, readJson, writeJson } from "./json.js";
 import { encodeProjectPath, homePaths, type HomePaths } from "./paths.js";
-import { mergeMemory, moveTranscripts, type MoveOutcome } from "./relocate.js";
+import { mergeMemory, moveTranscripts, type MoveOutcome, onDisk } from "./relocate.js";
 import { foldClears, type SessionWithOrigin } from "./sessionChain.js";
 import { type RegistryEntry, SessionLinks } from "./sessionLinks.js";
 import { factsFrom, previousSession, type TranscriptFacts } from "./transcript.js";
@@ -706,11 +706,14 @@ export class Store {
    */
   async moveSession(session: SessionInfo, targetDir: string, targetCwd: string): Promise<MoveOutcome> {
     const fromDir = dirname(session.file);
-    const outcome = await moveTranscripts([...session.folded, session.id], fromDir,
-      join(this.paths.projects, targetDir), this.transcriptCwd(session.file), targetCwd);
-    this.forget(basename(fromDir));
-    this.forget(targetDir);
-    return outcome;
+    const ids = [...session.folded, session.id];
+    this.refuseRunning(ids);
+    try {
+      return await moveTranscripts(ids, fromDir, join(this.paths.projects, targetDir), this.transcriptCwd(session.file), targetCwd);
+    } finally {
+      this.forget(basename(fromDir));
+      this.forget(targetDir);
+    }
   }
 
   /**
@@ -723,48 +726,69 @@ export class Store {
    */
   async relocateProject(project: ProjectInfo, newCwd: string): Promise<MoveOutcome> {
     const fromDir = join(this.paths.projects, project.dir);
-    const dir = encodeProjectPath(newCwd);
-    const toDir = join(this.paths.projects, dir);
     const entries = readdirSync(fromDir, { withFileTypes: true });
+    // The files on disk now, not the last scan's: a session may have started since.
     const ids = entries.filter((e) => e.isFile() && e.name.endsWith(TRANSCRIPT_EXT)).map((e) => idOf(e.name));
-    const moving = new Set(ids);
-    if (toDir !== fromDir) {
-      mkdirSync(toDir, { recursive: true });
-      for (const entry of entries) {
-        if (entry.name === MEMORY_DIR) {
-          await mergeMemory(join(fromDir, MEMORY_DIR), join(toDir, MEMORY_DIR), project.dir);
-        } else if (!entry.name.endsWith(TRANSCRIPT_EXT) && !moving.has(entry.name) && !existsSync(join(toDir, entry.name))) {
-          await cp(join(fromDir, entry.name), join(toDir, entry.name), { recursive: true, preserveTimestamps: true });
+    this.refuseRunning(ids);
+    const dir = this.folderName(encodeProjectPath(newCwd));
+    const toDir = join(this.paths.projects, dir);
+    try {
+      const moving = new Set(ids);
+      if (toDir !== fromDir) {
+        mkdirSync(toDir, { recursive: true });
+        for (const entry of entries) {
+          if (entry.name === MEMORY_DIR) {
+            await mergeMemory(join(fromDir, MEMORY_DIR), join(toDir, MEMORY_DIR), project.dir);
+          } else if (!entry.name.endsWith(TRANSCRIPT_EXT) && !moving.has(entry.name) && !existsSync(join(toDir, entry.name))) {
+            await cp(join(fromDir, entry.name), join(toDir, entry.name), { recursive: true, preserveTimestamps: true });
+          }
         }
       }
-    }
-    const outcome = await moveTranscripts(ids, fromDir, toDir, project.cwd, newCwd);
-    if (toDir !== fromDir && !outcome.leftovers.length) rmSync(fromDir, { recursive: true, force: true });
+      const outcome = await moveTranscripts(ids, fromDir, toDir, project.cwd, newCwd);
+      if (toDir !== fromDir && !outcome.leftovers.length) rmSync(fromDir, { recursive: true, force: true });
 
-    const aliases = this.config.aliases();
-    const oldKey = project.cwd ?? project.dir;
-    if (aliases[oldKey] && !aliases[newCwd]) {
-      aliases[newCwd] = aliases[oldKey];
-      delete aliases[oldKey];
-      this.config.saveAliases(aliases);
+      const aliases = this.config.aliases();
+      const oldKey = project.cwd ?? project.dir;
+      if (aliases[oldKey] && !aliases[newCwd]) {
+        aliases[newCwd] = aliases[oldKey];
+        delete aliases[oldKey];
+        this.config.saveAliases(aliases);
+      }
+      const pins = this.config.pins().projects;
+      if (dir !== project.dir && pins.includes(project.dir)) {
+        this.config.togglePin("projects", project.dir);
+        if (!pins.includes(dir)) this.config.togglePin("projects", dir);
+      }
+      // A project with no transcript has nothing else that names its folder.
+      this.config.saveAddedProject(dir, newCwd);
+      return outcome;
+    } finally {
+      this.forget(project.dir);
+      this.forget(dir);
     }
-    const pins = this.config.pins().projects;
-    if (dir !== project.dir && pins.includes(project.dir)) {
-      this.config.togglePin("projects", project.dir);
-      if (!pins.includes(dir)) this.config.togglePin("projects", dir);
-    }
-    // A project with no transcript has nothing else that names its folder.
-    this.config.saveAddedProject(dir, newCwd);
-    this.forget(project.dir);
-    this.forget(dir);
-    return outcome;
+  }
+
+  /**
+   * The name the project folder `dir` has on disk, when it is there: on Windows `-MyProj` and
+   * `-myproj` are one folder, and comparing names only works once both are spelled the same way.
+   */
+  folderName(dir: string): string {
+    const real = onDisk(join(this.paths.projects, dir));
+    return dirname(real) === onDisk(this.paths.projects) ? basename(real) : dir;
+  }
+
+  /** Refuse to move files a running session is still writing to. */
+  private refuseRunning(ids: string[]): void {
+    const live = this.liveSessions();
+    if (ids.some((id) => live.has(id))) throw new Error("A session being moved is running.");
   }
 
   /**
    * Drop what is cached about a project folder whose files were just moved or rewritten: its
    * listing, and the cwd and facts of its transcripts (a cwd is otherwise taken to never change).
+   * Public because the scan may run on another Store (the scan worker), which is told the same.
    */
-  private forget(dirName: string): void {
+  forget(dirName: string): void {
     this.folderCache.delete(dirName);
     const prefix = join(this.paths.projects, dirName) + sep;
     for (const file of [...this.cwds.keys()]) if (file.startsWith(prefix)) this.cwds.delete(file);
