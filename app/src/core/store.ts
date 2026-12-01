@@ -8,11 +8,12 @@
 import { closeSync, mkdirSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync, appendFileSync, type Stats } from "node:fs";
 import { createHash } from "node:crypto";
 import { access } from "node:fs/promises";
-import { basename, dirname, join, win32 } from "node:path";
+import { basename, dirname, join, sep, win32 } from "node:path";
 
 import { ConfigStore, fileSignature } from "./config.js";
 import { parseJsonl, readJson, writeJson } from "./json.js";
 import { encodeProjectPath, homePaths, type HomePaths } from "./paths.js";
+import { moveTranscripts, type MoveOutcome } from "./relocate.js";
 import { foldClears, type SessionWithOrigin } from "./sessionChain.js";
 import { type RegistryEntry, SessionLinks } from "./sessionLinks.js";
 import { factsFrom, previousSession, type TranscriptFacts } from "./transcript.js";
@@ -306,7 +307,7 @@ export class Store {
   /**
    * Real folder of a transcript.
    *
-   * Cached by path with no signature on purpose: a session's cwd cannot change, so a transcript
+   * Cached by path with no signature on purpose: a session's cwd only changes when Hangar moves it, which calls `forget`, so a transcript
    * that is being appended to right now — the one session that would otherwise be re-read on every
    * single scan — is read exactly once.
    */
@@ -684,6 +685,30 @@ export class Store {
 
   deleteProject(project: ProjectInfo): void {
     rmSync(join(this.paths.projects, project.dir), { recursive: true, force: true });
+  }
+
+  /**
+   * Move a closed session — with the transcripts folded under it and their folders — into another
+   * project, its `cwd` rewritten to that project's folder.
+   */
+  async moveSession(session: SessionInfo, targetDir: string, targetCwd: string): Promise<MoveOutcome> {
+    const fromDir = dirname(session.file);
+    const outcome = await moveTranscripts([...session.folded, session.id], fromDir,
+      join(this.paths.projects, targetDir), this.transcriptCwd(session.file), targetCwd);
+    this.forget(basename(fromDir));
+    this.forget(targetDir);
+    return outcome;
+  }
+
+  /**
+   * Drop what is cached about a project folder whose files were just moved or rewritten: its
+   * listing, and the cwd and facts of its transcripts (a cwd is otherwise taken to never change).
+   */
+  private forget(dirName: string): void {
+    this.folderCache.delete(dirName);
+    const prefix = join(this.paths.projects, dirName) + sep;
+    for (const file of [...this.cwds.keys()]) if (file.startsWith(prefix)) this.cwds.delete(file);
+    for (const file of [...this.facts.keys()]) if (file.startsWith(prefix)) this.facts.delete(file);
   }
 }
 
