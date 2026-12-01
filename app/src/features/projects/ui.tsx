@@ -7,7 +7,7 @@
  * the keyboard drives it — and hands over what an action needs: a dialog, a toast, a rescan, and
  * the two things only the shell can do, changing screen and opening the rename box.
  */
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { MENU_SEPARATOR, PERMISSION_MODES, SHELL_CHOICES } from "@core/constants";
 import { PERMISSION_ARGS } from "@core/launcher";
@@ -479,7 +479,10 @@ export function ProjectPicker({ title, choices, onDone }: {
   const t = useText();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
+  const active = useRef<HTMLButtonElement>(null);
   useReturnFocus();
+  // The list scrolls inside a card that can be short; keep the highlighted option where it is seen.
+  useEffect(() => { active.current?.scrollIntoView({ block: "nearest" }); }, [index, query]);
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase();
     return words ? choices.filter((c) => `${c.name} ${c.path}`.toLowerCase().includes(words)) : choices;
@@ -498,6 +501,8 @@ export function ProjectPicker({ title, choices, onDone }: {
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           event.stopPropagation();
+          // An Enter or arrow that only works the Hangul composition must not pick anything.
+          if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") { event.preventDefault(); onDone(null); }
           else if (event.key === "ArrowDown") { event.preventDefault(); setIndex((at) => Math.min(at + 1, last)); }
           else if (event.key === "ArrowUp") { event.preventDefault(); setIndex((at) => Math.max(at - 1, 0)); }
@@ -516,14 +521,14 @@ export function ProjectPicker({ title, choices, onDone }: {
         />
         <div role="listbox" aria-label={title} className="mt-2 min-h-0 overflow-auto space-y-0.5">
           {shown.map((choice, at) => (
-            <button key={choice.dir} type="button" role="option" aria-selected={at === index}
+            <button key={choice.dir} type="button" role="option" aria-selected={at === index} ref={at === index ? active : undefined}
               className={option(at)} onMouseEnter={() => setIndex(at)} onClick={() => pick(at)}>
               <div className="text-sm text-bone-100 truncate">{choice.name}</div>
               <div className="text-[11px] text-bone-500 truncate">{choice.path}</div>
             </button>
           ))}
           {shown.length === 0 ? <p className="px-3 py-2 text-xs text-bone-500">{t("picker.none")}</p> : null}
-          <button type="button" role="option" aria-selected={index === last}
+          <button type="button" role="option" aria-selected={index === last} ref={index === last ? active : undefined}
             className={`${option(last)} text-sm text-accent`} onMouseEnter={() => setIndex(last)} onClick={() => pick(last)}>
             {t("picker.otherFolder")}
           </button>
