@@ -125,6 +125,24 @@ export async function deleteProject(target: ProjectInfo, ui: ProjectsUi): Promis
   if (result.ok) await refresh();
 }
 
+/** Point a project at a new folder; a folder that already has a project is merged into once agreed. */
+export async function relocateProject(target: ProjectInfo, ui: ProjectsUi): Promise<void> {
+  const { askUser, notify, refresh, t } = ui;
+  let result = await api.relocateProject({ projectDir: target.dir });
+  if (result.needsMerge) {
+    const { cwd, sessions } = result.needsMerge;
+    const yes = await askUser({
+      title: t("dialog.merge", { path: cwd }),
+      detail: t("dialog.merge.detail", { count: sessions }),
+      confirm: t("dialog.merge.confirm"),
+    });
+    if (yes !== true) return;
+    result = await api.relocateProject({ projectDir: target.dir, cwd, merge: true });
+  }
+  notify(result);
+  if (result.ok) await refresh();
+}
+
 export async function deleteSession(projectDir: string, target: SessionInfo, ui: ProjectsUi): Promise<void> {
   const { askUser, notify, refresh, t } = ui;
   const yes = await askUser({
@@ -161,7 +179,7 @@ export async function moveSession(projectDir: string, target: SessionInfo, ui: R
 
 // ---- right-click menus ---------------------------------------------------------------------------
 
-export const PROJECT_ACTIONS = ["sessions", "new", "newWindow", "pin", "rename", "reveal", "delete"] as const;
+export const PROJECT_ACTIONS = ["sessions", "new", "newWindow", "pin", "rename", "reveal", "relocate", "delete"] as const;
 export type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 export function isProjectAction(id: string | null): id is ProjectAction {
   return (PROJECT_ACTIONS as readonly string[]).includes(id ?? "");
@@ -186,6 +204,7 @@ export function projectMenuItems(target: ProjectInfo, extra: MenuItemSpec[], t: 
     { id: "pin", label: t("menu.pin"), checked: target.pinned },
     { id: "rename", label: t("menu.rename") },
     { id: "reveal", label: t("menu.showFolder"), enabled: Boolean(target.cwd && target.exists) },
+    { id: "relocate", label: t("menu.changePath"), enabled: target.liveCount === 0 },
     ...extra,
     { id: MENU_SEPARATOR, label: "" },
     { id: "delete", label: t("menu.delete"), enabled: target.liveCount === 0 },
@@ -229,6 +248,7 @@ export async function runProjectAction(action: ProjectAction, target: ProjectInf
     case "pin": ui.notify(await api.togglePin({ kind: "projects", key: target.dir })); await ui.refresh(); break;
     case "rename": ui.startRename(target.dir); break;
     case "reveal": ui.notify(await api.revealProject(target.dir)); break;
+    case "relocate": await relocateProject(target, ui); break;
     case "delete": await deleteProject(target, ui); break;
   }
 }

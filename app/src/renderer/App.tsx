@@ -11,7 +11,7 @@ import type { Language } from "@core/i18n";
 import { gitMenuItems, isGitAction, runGitAction, useDirtyPatch, useGit } from "../features/git/ui";
 import {
   deleteProject, deleteSession, filterProjects, filterSessions, foldHeadless, indexOf, isProjectAction, isSessionAction, openSession,
-  ProjectPane, ProjectPicker, ProjectSearch, projectMenuItems, rename, runProjectAction, runSessionAction, SessionList, sessionMenuItems, SessionPreview,
+  ProjectPane, ProjectPicker, ProjectSearch, projectMenuItems, relocateProject, rename, runProjectAction, runSessionAction, SessionList, sessionMenuItems, SessionPreview,
   useProjects, type PickChoice,
 } from "../features/projects/ui";
 import { useSettings } from "../features/settings/ui";
@@ -987,7 +987,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
                     {screen === "sessions" && session ? (
                       <SessionDetail session={session} />
                     ) : project ? (
-                      <ProjectDetail project={project} worktrees={worktrees} />
+                      <ProjectDetail project={project} worktrees={worktrees} onRelocate={() => void relocateProject(project, rowUi)} />
                     ) : null}
                   </div>
                   {showPane ? (
