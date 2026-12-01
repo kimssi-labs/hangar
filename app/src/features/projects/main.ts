@@ -282,6 +282,8 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
       }
       if (targetDir === project.dir) return { ok: false, message: "The session is already in that project." };
       if (!targetCwd) return { ok: false, message: "That project's folder is unknown." };
+      // The dialog may have stayed open a long time: ask the registry again before touching anything.
+      if (running([...session.folded, session.id])) return { ok: false, message: "That session is running." };
       if (!request.targetDir) ctx.store.addProject(targetCwd);   // a chosen folder becomes a project, as Add does
       try {
         const outcome = await ctx.store.moveSession(session, targetDir, targetCwd);
@@ -296,15 +298,16 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     relocateProject: (request) => alone(async () => {
       const project = find(request.projectDir);
       if (!project) return { ok: false, message: "Project not found." };
-      if (running(project.sessions.flatMap((s) => [...s.folded, s.id]))) {
-        return { ok: false, message: "A session in this project is running." };
-      }
+      const ids = (p: ProjectInfo): string[] => p.sessions.flatMap((s) => [...s.folded, s.id]);
+      if (running(ids(project))) return { ok: false, message: "A session in this project is running." };
       const cwd = request.cwd ?? await pickFolder("Choose the project's new folder", project.cwd);
       if (!cwd) return { ok: false };
       if (cwd === project.cwd) return { ok: false, message: "That is already the project's folder." };
       const dir = encodeProjectPath(cwd);
       const there = dir === project.dir ? undefined : find(dir);
-      if (there?.liveCount) return { ok: false, message: "A session in the project at that folder is running." };
+      // The dialog may have stayed open a long time: ask the registry again, for both projects.
+      if (running(ids(project))) return { ok: false, message: "A session in this project is running." };
+      if (there && running(ids(there))) return { ok: false, message: "A session in the project at that folder is running." };
       if (there && (there.sessions.length || there.hasMemory) && !request.merge) {
         return { ok: false, needsMerge: { cwd, sessions: there.sessions.length } };
       }
