@@ -389,7 +389,7 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
         // already on disk survives whatever happens to the closing below. Until the sessions have
         // ended the window stays, covered by the page, and another close of it is not asked again.
         const running = runningInTerminals();
-        openSessions.observe(running.map((s) => s.sessionId));
+        openSessions.settle(running.map((s) => s.sessionId));
         closingNow = true;
         try {
           const outcome = await closeSessions(running.map((s) => s.pid), helpersDir());
