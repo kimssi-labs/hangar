@@ -53,6 +53,17 @@ describe("OpenSessions", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).sessions).toEqual(["b"]);
   });
 
+  it("drops at once, when settled, a session stopped just before Hangar closes with them", () => {
+    const file = fileFor();
+    const time = clock();
+    const open = new OpenSessions(file, time.now);
+    open.observe(["a", "b"]);
+    open.observe(["a"]);                                                         // b closed by hand...
+    time.advance(5_000);                                                         // ...and Hangar closed right after
+    open.settle(["a"]);
+    expect(JSON.parse(readFileSync(file, "utf8")).sessions).toEqual(["a"]);
+  });
+
   it("forgets a stop when the session comes back before the grace is up", () => {
     const file = fileFor();
     const time = clock();

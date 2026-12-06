@@ -62,6 +62,16 @@ export class OpenSessions {
     if (changed) this.write();
   }
 
+  /**
+   * The registry as it is now, taken as final: the person chose to close with Hangar, so a session
+   * stopped a moment ago was closed by hand, not by a reboot, and gets no grace.
+   */
+  settle(live: Iterable<string>): void {
+    this.kept = new Set(live);
+    this.goneSince.clear();
+    this.write();
+  }
+
   private write(): void {
     try {
       writeJson(this.file, { sessions: [...this.kept] });
