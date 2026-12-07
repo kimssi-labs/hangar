@@ -3,6 +3,13 @@
 Every release is built from the tag by CI, which uses the matching section below as the release
 notes. Add the section **before** tagging.
 
+## v2.28.1
+
+- **Open-source notices.** `THIRD_PARTY_NOTICES.md` lists every open-source package the installers
+  carry, with its license text, and an installed copy keeps it and Hangar's `LICENSE.txt` beside
+  the executable, next to Electron's and Chromium's notices. The build writes it afresh, so it
+  follows the dependencies. README gains a License section.
+
 ## v2.28.0
 
 - **Move a closed session to another project** from its right-click menu. A picker lists the other
