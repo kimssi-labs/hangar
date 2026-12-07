@@ -14,7 +14,7 @@
     "dev:electron": "tsc -p tsconfig.node.json && cross-env HANGAR_DEV=1 electron .",
     "build:renderer": "vite build",
     "build:main": "tsc -p tsconfig.node.json",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run build:main && npm run build:renderer && node tools/third_party_notices.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

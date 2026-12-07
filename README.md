@@ -20,3 +20,11 @@ A session manager for [Claude Code](https://claude.com/claude-code) on Windows a
 - Works from the keyboard: Tab between areas, arrow keys inside lists.
 - Updates itself, with a prompt when a new version is out.
 - English and Korean.
+
+## License
+
+Hangar is released under the MIT License (see [LICENSE](LICENSE)).
+Its installers also carry open-source packages under their own licenses (MIT, ISC, BlueOak-1.0.0, Python-2.0); each is listed with its license text in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which an installed copy keeps beside the executable together with Electron's and Chromium's notices.
+
+Hangar is an independent project and is not affiliated with or endorsed by Anthropic.
+Claude and Claude Code are trademarks of Anthropic, PBC; they are used here only to say which tool Hangar works with.

@@ -16,6 +16,13 @@ files:
   - dist/**
   - package.json
   - "!**/*.map"
+# Beside the executable, as electron-builder puts Electron's and Chromium's: Hangar's own license
+# and the notices of every package it carries (written by tools/third_party_notices.mjs on build).
+extraFiles:
+  - from: ../LICENSE
+    to: LICENSE.txt
+  - from: ../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 extraMetadata:
   main: dist/main/main.js
 win:
