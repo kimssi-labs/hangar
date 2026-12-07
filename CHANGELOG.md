@@ -3,6 +3,24 @@
 Every release is built from the tag by CI, which uses the matching section below as the release
 notes. Add the section **before** tagging.
 
+## v2.28.0
+
+- **Move a closed session to another project** from its right-click menu. A picker lists the other
+  projects, searchable, or Choose another folder… takes any folder, which then becomes a project.
+  The transcript and its folded /clear predecessors move together, and the working folder written
+  in each is rewritten byte for byte, so the session resumes in its new folder.
+- **Change a project's path** from its menu or its details, when its folder has moved on disk. If a
+  project already sits at the new folder, Hangar asks before merging: its sessions stay, this
+  project's sessions and memory join them, and a memory file both have keeps that project's copy
+  with this one's saved beside it.
+- **Deleting a project asks whether its memory folder goes too.** Unchecked, the sessions go and
+  `memory/` stays.
+- A running session is never moved, and while a move runs, opening, renaming, deleting and
+  reopening wait for it.
+- **Closing with the sessions now keeps exactly the ones still open.** A session closed a moment
+  before Hangar was closed with them stayed on the list for a minute and came back on the next
+  start; the close now writes the list as it is at that moment.
+
 ## v2.27.0
 
 - **Copy a session's ID** from its right-click menu.
