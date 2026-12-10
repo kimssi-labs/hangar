@@ -267,7 +267,9 @@ export class ConfigStore {
       files: raw["files"] !== false,              // same: shown unless it was turned off
       keepIcons: raw["keepIcons"] !== false,      // same: kept unless it was turned off
       skills: raw["skills"] !== false,
+      live: raw["live"] !== false,
       alwaysOnTop: raw["alwaysOnTop"] === true,             // off unless it was switched on
+      minimizeTerminals: raw["minimizeTerminals"] === true, // likewise
       updateSnoozeUntil: Number.isFinite(Number(raw["updateSnoozeUntil"])) ? Math.max(0, Number(raw["updateSnoozeUntil"])) : 0,
       artifacts: raw["artifacts"] !== false,
       sidePane: SIDE_PANE_TABS.includes(raw["sidePane"] as SidePaneTab) ? (raw["sidePane"] as SidePaneTab) : "files",
@@ -348,4 +350,17 @@ export class ConfigStore {
 export function percentFloor(floorPx: number, spanPx: number): number {
   if (floorPx <= 0 || spanPx <= 0) return DOCK_PERCENT.min;
   return clamp(Math.ceil((floorPx * 100) / spanPx), DOCK_PERCENT.min, DOCK_PERCENT.max);
+}
+
+/** UI settings only the caption buttons write: the pin, and the terminals that go down with the window. */
+const CAPTION_STATE = ["alwaysOnTop", "minimizeTerminals"] as const;
+
+/**
+ * A settings save without what the caption buttons own. The settings screen sends back its whole
+ * copy of the UI section, read when it opened; a button pressed since then would be undone by it.
+ */
+export function withoutCaptionState(ui: Partial<UiConfig>): Partial<UiConfig> {
+  const rest: Partial<UiConfig> = { ...ui };
+  for (const key of CAPTION_STATE) delete rest[key];
+  return rest;
 }

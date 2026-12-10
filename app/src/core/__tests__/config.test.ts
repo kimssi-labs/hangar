@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { ConfigStore, percentFloor } from "../config.js";
+import { ConfigStore, percentFloor, withoutCaptionState } from "../config.js";
 import { DEFAULT_PASTE_HOTKEY, DOCK_PERCENT } from "../constants.js";
 
 function makeHome(): string {
@@ -34,7 +34,7 @@ describe("ConfigStore", () => {
     config.saveStatus({ enabled: true });
     config.saveLaunch({ shell: "cmd", permission: "bypass", terminal: "", customShell: "", pasteHotkey: "", autoClipPath: true, fileLinks: true });
     config.saveUi({ project: "C--Users-Terry", cursor: 4, theme: "dark", language: "system", monitor: true,
-      files: true, keepIcons: true, skills: true, alwaysOnTop: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
+      files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
     const written = JSON.parse(readFileSync(join(home, "config", "manager.json"), "utf8"));
     expect(Object.keys(written).sort()).toEqual(["dock", "launch", "status", "ui"]);
   });
@@ -86,7 +86,7 @@ describe("ConfigStore", () => {
     expect(config.dock().edge).toBe("top");
     expect(config.launch()).toEqual({ shell: "auto", permission: "default", terminal: "", customShell: "", pasteHotkey: DEFAULT_PASTE_HOTKEY, autoClipPath: true, fileLinks: true });
     expect(config.status()).toEqual({ enabled: true });
-    expect(config.ui()).toEqual({ project: null, cursor: 0, theme: "system", language: "system", monitor: true, files: true, keepIcons: true, skills: true, alwaysOnTop: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
+    expect(config.ui()).toEqual({ project: null, cursor: 0, theme: "system", language: "system", monitor: true, files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
   });
 
   it("reads an older file's list of usage windows as the switch it became", () => {
@@ -114,6 +114,22 @@ describe("ConfigStore", () => {
     expect(config.ui().zoom).toBe(1.25);
     config.saveSection("ui", { zoom: 3 });
     expect(config.ui().zoom).toBe(1);
+  });
+
+  it("takes the session terminals down with the window only once that was switched on", () => {
+    expect(config.ui().minimizeTerminals).toBe(false);
+    config.saveSection("ui", { minimizeTerminals: true });
+    expect(config.ui().minimizeTerminals).toBe(true);
+    config.saveSection("ui", { minimizeTerminals: "yes" });
+    expect(config.ui().minimizeTerminals).toBe(false);
+  });
+
+  it("a settings save keeps what the caption buttons set since the screen was opened", () => {
+    config.saveSection("ui", { alwaysOnTop: true, minimizeTerminals: true });
+    // The settings screen's copy, read before either button was pressed.
+    const stale = { ...config.ui(), alwaysOnTop: false, minimizeTerminals: false, zoom: 1.25 };
+    config.saveUi({ ...config.ui(), ...withoutCaptionState(stale) });
+    expect(config.ui()).toMatchObject({ alwaysOnTop: true, minimizeTerminals: true, zoom: 1.25 });
   });
 
   it("rejects a launch setting it does not recognise", () => {

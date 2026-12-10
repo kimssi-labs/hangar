@@ -25,7 +25,7 @@ export const EDGE_AXIS: Record<DockEdge, "width" | "height"> = {
 export const THEME_MODES: ThemeMode[] = ["system", "light", "dark"];
 export const LAYOUT_MODES: LayoutMode[] = ["auto", "horizontal", "vertical"];
 /** The side pane's tabs, in the order they are drawn. */
-export const SIDE_PANE_TABS: SidePaneTab[] = ["files", "skills", "artifacts"];
+export const SIDE_PANE_TABS: SidePaneTab[] = ["live", "files", "skills", "artifacts"];
 export const FILES_VIEWS: FilesView[] = ["tree", "changed"];
 /** How many titles the start-up question about last run's sessions lists before it says how many more. */
 export const RESTORE_LISTED_MAX = 8;

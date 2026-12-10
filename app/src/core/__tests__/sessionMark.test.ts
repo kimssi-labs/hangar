@@ -13,10 +13,20 @@ describe("sessionMark", () => {
     expect(sessionMark(true, "busy")).toBe("working");
   });
 
-  it("is the person's turn once it has finished, or while it asks them something", () => {
-    expect(sessionMark(true, "idle")).toBe("turn");
-    expect(sessionMark(true, "waiting")).toBe("turn");
-    expect(sessionMark(true, null)).toBe("turn");       // running, and saying nothing about itself
+  it("tells a session asking the person something from one that has finished", () => {
+    expect(sessionMark(true, "waiting")).toBe("asking");
+    expect(sessionMark(true, "idle")).toBe("done");
+    expect(sessionMark(true, null)).toBe("done");       // running, and saying nothing about itself
+    expect(sessionMark(true, "compacting")).toBe("done");
+  });
+
+  it("is background for a finished turn that left shells or monitors running", () => {
+    expect(sessionMark(true, "idle", { shells: 3, monitors: 0 })).toBe("background");
+    expect(sessionMark(true, "idle", { shells: 0, monitors: 4 })).toBe("background");
+    expect(sessionMark(true, "idle", { shells: 0, monitors: 0 })).toBe("done");
+    expect(sessionMark(true, "busy", { shells: 1, monitors: 0 })).toBe("working");    // still answering
+    expect(sessionMark(true, "waiting", { shells: 1, monitors: 0 })).toBe("asking"); // the question comes first
+    expect(sessionMark(false, null, { shells: 1, monitors: 0 })).toBeNull();
   });
 
   it("is nothing at all for a session that is not running", () => {
@@ -37,6 +47,11 @@ describe("statusLabel", () => {
     expect(statusLabel(false, null)).toBe("closed");
     expect(statusLabel(true, null)).toBe("idle");
     expect(statusLabel(true, "  ")).toBe("idle");
+  });
+
+  it("says background for a finished turn with work still running", () => {
+    expect(statusLabel(true, "idle", { shells: 1, monitors: 2 })).toBe("background");
+    expect(statusLabel(true, "idle", { shells: 0, monitors: 0 })).toBe("idle");
   });
 
   it("passes a state it has not seen before straight through", () => {

@@ -22,6 +22,8 @@ export interface RegistryEntry {
   procStart?: string;
   /** What the session says it is doing: "busy", "waiting", "idle". */
   status?: string | null;
+  /** When the process started (epoch ms). */
+  startedAt?: number;
 }
 
 /** What a pid was last seen running. */

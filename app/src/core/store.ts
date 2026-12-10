@@ -15,6 +15,7 @@ import { parseJsonl, readJson, writeJson } from "./json.js";
 import { encodeProjectPath, homePaths, type HomePaths } from "./paths.js";
 import { mergeMemory, moveTranscripts, type MoveOutcome, onDisk } from "./relocate.js";
 import { foldClears, type SessionWithOrigin } from "./sessionChain.js";
+import { BackgroundTasks } from "./backgroundTasks.js";
 import { type RegistryEntry, SessionLinks } from "./sessionLinks.js";
 import { factsFrom, previousSession, type TranscriptFacts } from "./transcript.js";
 import type { ProjectInfo, SessionInfo } from "./types.js";
@@ -57,6 +58,9 @@ const LINK_BYTES = 256 * 1024;
 export const NO_NAME_YET = "Claude Code";
 
 interface CacheEntry<T> { signature: string; value: T }
+
+/** A running session as the registry has it: its process, what it says it is doing, when it started. */
+interface LiveEntry { pid: number; status: string | null; startedAt: number }
 
 /** What a transcript says about itself, plus the session it carried on from (see LINK_BYTES). */
 type Facts = TranscriptFacts & { carriedFrom: string | null };
@@ -214,6 +218,8 @@ export class Store {
   private lastFull = Number.NEGATIVE_INFINITY;
   /** Sessions that were running at the last scan: one that just ended may have written its last lines since. */
   private liveBefore = new Set<string>();
+  /** The shells and monitors each running session left going, read on from where the last scan stopped. */
+  private readonly background = new BackgroundTasks(readBytes);
   /** Whether the last scan read everything again — the main side drops its own caches with it. */
   lastScanFull = false;
 
@@ -239,11 +245,14 @@ export class Store {
     const entries: RegistryEntry[] = [];
     for (const file of files) {
       if (!file.endsWith(".json")) continue;
-      const data = readJson<{ sessionId?: string; pid?: number; procStart?: string; status?: string }>(
+      const data = readJson<{ sessionId?: string; pid?: number; procStart?: string; status?: string; startedAt?: number }>(
         join(this.paths.liveSessions, file), {});
       const pid = Number(data.pid);
       if (data.sessionId && Number.isFinite(pid)) {
-        entries.push({ pid, sessionId: data.sessionId, procStart: data.procStart, status: data.status ?? null });
+        entries.push({
+          pid, sessionId: data.sessionId, procStart: data.procStart, status: data.status ?? null,
+          ...(typeof data.startedAt === "number" ? { startedAt: data.startedAt } : {}),
+        });
       }
     }
     return entries;
@@ -255,14 +264,14 @@ export class Store {
    * The status is Claude Code's own — "busy" while answering, "waiting" while it asks something,
    * "idle" once the turn is the person's — and it is what a row's mark is drawn from.
    */
-  liveSessions(): Map<string, { pid: number; status: string | null }> {
+  liveSessions(): Map<string, LiveEntry> {
     return this.liveFrom(this.registry());
   }
 
-  private liveFrom(entries: RegistryEntry[]): Map<string, { pid: number; status: string | null }> {
-    const live = new Map<string, { pid: number; status: string | null }>();
+  private liveFrom(entries: RegistryEntry[]): Map<string, LiveEntry> {
+    const live = new Map<string, LiveEntry>();
     for (const entry of entries) {
-      if (this.isAlive(entry.pid)) live.set(entry.sessionId, { pid: entry.pid, status: entry.status ?? null });
+      if (this.isAlive(entry.pid)) live.set(entry.sessionId, { pid: entry.pid, status: entry.status ?? null, startedAt: entry.startedAt ?? 0 });
     }
     return live;
   }
@@ -482,8 +491,9 @@ export class Store {
     const replaced = this.links.map();
     const growing = new Set([...live.keys(), ...this.liveBefore]);
     const seen = full ? new Set<string>() : null;
-    const pass = { now, full, growing, seen };
+    const pass = { now, full, growing, seen, running: new Set<string>() };
     const projects = dirs.map((name) => this.readProject(name, live, titles, known, aliases, pins, replaced, pass));
+    this.background.keepOnly(pass.running);
     const listed = new Set(dirs);
     for (const name of this.folderCache.keys()) if (!listed.has(name)) this.folderCache.delete(name);
     this.liveBefore = new Set(live.keys());
@@ -522,13 +532,13 @@ export class Store {
 
   private readProject(
     dirName: string,
-    live: Map<string, { pid: number; status: string | null }>,
+    live: Map<string, LiveEntry>,
     titles: Map<string, string>,
     known: Map<string, string>,
     aliases: Record<string, string>,
     pins: { projects: string[]; sessions: string[] },
     replaced: Map<string, string>,
-    pass: { now: number; full: boolean; growing: Set<string>; seen: Set<string> | null },
+    pass: { now: number; full: boolean; growing: Set<string>; seen: Set<string> | null; running: Set<string> },
   ): ProjectInfo {
     const dir = join(this.paths.projects, dirName);
     // Before the listing: a change landing between the two moves the mtime past what is cached.
@@ -572,6 +582,8 @@ export class Store {
       const custom = this.titleIn(folder, dir, id, fresh || pass.growing.has(id));
       // The history file is the last resort now, not the first: it is not reliably per-session.
       const prompt = facts.firstPrompt || titles.get(id) || "";
+      const running = live.get(id);
+      if (running) pass.running.add(file);
       return [{
         id,
         file,
@@ -585,9 +597,10 @@ export class Store {
         startedAt: st.birthtimeMs || st.ctimeMs,
         modifiedAt: st.mtimeMs,
         bytes: st.size,
-        live: live.has(id),
-        pid: live.get(id)?.pid ?? null,
-        status: live.get(id)?.status ?? null,
+        live: Boolean(running),
+        pid: running?.pid ?? null,
+        status: running?.status ?? null,
+        background: running ? this.background.count(file, st.size, running.startedAt, pass.now) : null,
         pinned: pins.sessions.includes(id),
         folded: [],
         continues: 0,

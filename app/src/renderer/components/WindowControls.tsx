@@ -19,15 +19,32 @@ export interface WindowControlsProps {
   /** Kept above every other window: the pin is pressed in. */
   onTop: boolean;
   onPin: () => void;
+  /** The session terminals go down and come back with the window; null hides the button. */
+  withTerminals: boolean | null;
+  onTerminals: () => void;
   /** A feature's own button, drawn before the window's three. */
   slot?: ReactNode;
 }
 
-/** A caption button; `caption-button` lets a narrow title bar narrow them (index.css). */
-export const CAPTION_BUTTON = "caption-button no-drag grid h-8 w-11 place-items-center text-bone-400 transition-colors";
+/** A caption button's shape; `caption-button` lets a narrow title bar narrow them (index.css). */
+const CAPTION_SHAPE = "caption-button no-drag grid h-8 w-11 place-items-center transition-colors";
+/** A caption button. */
+export const CAPTION_BUTTON = `${CAPTION_SHAPE} text-bone-400`;
 const BUTTON = CAPTION_BUTTON;
 
-export function WindowControls({ maximized, onMinimize, onMaximize, onClose, onTop, onPin, slot }: WindowControlsProps) {
+/**
+ * A caption button that stays pressed while its setting is on: the accent colour on a tinted ground,
+ * so on and off read apart at a glance, hovered or not.
+ *
+ * One text colour at a time. With two on one element the stylesheet's order decides, not the class
+ * list's, and `text-bone-400` comes after `text-accent` there: the accent never showed, and the only
+ * difference left was a faint fill (reported).
+ */
+export function captionToggle(on: boolean): string {
+  return `${CAPTION_SHAPE} ${on ? "text-accent bg-accent/15 hover:bg-accent/25" : "text-bone-400 hover:bg-ink-700 hover:text-bone-100"}`;
+}
+
+export function WindowControls({ maximized, onMinimize, onMaximize, onClose, onTop, onPin, withTerminals, onTerminals, slot }: WindowControlsProps) {
   const t = useText();
   return (
     <div className="flex shrink-0 self-start">
@@ -37,7 +54,7 @@ export function WindowControls({ maximized, onMinimize, onMaximize, onClose, onT
         aria-pressed={onTop}
         title={onTop ? t("tip.unpin") : t("tip.pin")}
         onClick={onPin}
-        className={`${BUTTON} hover:bg-ink-700 hover:text-bone-100 ${onTop ? "text-accent" : ""}`}
+        className={captionToggle(onTop)}
       >
         {/* A push pin: upright and filled while the window is kept on top, tilted and hollow when not. */}
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill={onTop ? "currentColor" : "none"}
@@ -48,6 +65,23 @@ export function WindowControls({ maximized, onMinimize, onMaximize, onClose, onT
           </g>
         </svg>
       </button>
+      {withTerminals === null ? null : (
+        <button
+          type="button"
+          aria-label={withTerminals ? t("tip.terminalsAlone") : t("tip.terminalsWith")}
+          aria-pressed={withTerminals}
+          title={withTerminals ? t("tip.terminalsAlone") : t("tip.terminalsWith")}
+          onClick={onTerminals}
+          className={captionToggle(withTerminals)}
+        >
+          {/* A terminal: a frame with a prompt in it, filled while the terminals go down with the window. */}
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none"
+            stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" strokeLinecap="round">
+            <rect x="0.75" y="1.75" width="10.5" height="8.5" rx="1" fill={withTerminals ? "currentColor" : "none"} fillOpacity="0.35" />
+            <path d="M3 4.5l1.75 1.5L3 7.5M6.25 7.75H9" />
+          </svg>
+        </button>
+      )}
       {slot}
 
       <button type="button" aria-label={t("tip.minimise")} title={t("tip.minimise")} onClick={onMinimize}

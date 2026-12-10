@@ -143,6 +143,8 @@ export function SettingsView({ settings, displays, onChange, onApplyDock, onOpen
       </Card>
 
       <Card title={t("settings.files")} hint={t("settings.files.hint")}>
+        <PaneToggle label={t("settings.pane.live")} note={t("settings.pane.live.note")} on={draft.ui.live}
+          onChange={(live) => section("ui")({ ...draft.ui, live })} />
         <FilesSettings on={draft.ui.files} onChange={(files) => section("ui")({ ...draft.ui, files })} />
         <PaneToggle label={t("settings.pane.skills")} note={t("settings.pane.skills.note")} on={draft.ui.skills}
           onChange={(skills) => section("ui")({ ...draft.ui, skills })} />

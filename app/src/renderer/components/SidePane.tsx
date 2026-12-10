@@ -1,6 +1,6 @@
 /**
- * The side pane: the project's files, the skills it can use, the account's Artifacts — one at a
- * time, under a row of tabs. It sits wherever the file panel used to (a column of its own, under the
+ * The side pane: the sessions running now, the project's files, the skills it can use, the account's
+ * Artifacts — one at a time, under a row of tabs. It sits wherever the file panel used to (a column of its own, under the
  * detail panel, or under the sessions); the features draw the contents, this only switches them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -11,12 +11,14 @@ import type { SidePaneTab } from "@core/types";
 import { api } from "../api";
 import { useText } from "../useText";
 
-const GLYPH: Record<SidePaneTab, string> = { files: "▤", skills: "⚡", artifacts: "◧" };
+const GLYPH: Record<SidePaneTab, string> = { live: "●", files: "▤", skills: "⚡", artifacts: "◧" };
 
-export function SidePane({ tabs, active, compact, onPick, children }: {
+export function SidePane({ tabs, active, compact, onPick, badges = {}, children }: {
   /** The tabs switched on in Settings, in order. */
   tabs: SidePaneTab[];
   active: SidePaneTab;
+  /** A number to show on a tab whichever tab is in front — what is waiting there; 0 shows none. */
+  badges?: Partial<Record<SidePaneTab, number>>;
   /** Too narrow for words: the tabs are their glyphs, named on hover. */
   compact: boolean;
   onPick(tab: SidePaneTab): void;
@@ -56,6 +58,12 @@ export function SidePane({ tabs, active, compact, onPick, children }: {
                 : "border-transparent text-bone-400 hover:text-bone-100"}`}
             >
               {compact ? GLYPH[tab] : name}
+              {badges[tab] ? (
+                <span data-testid={`pane-badge-${tab}`}
+                  className="ml-1 px-1 rounded-full bg-warn text-[10px] leading-[14px] text-black tabular-nums">
+                  {badges[tab]}
+                </span>
+              ) : null}
             </button>
           );
         })}

@@ -13,7 +13,7 @@ import type { DockConfig, DockEdge } from "@core/types";
 
 import { api, type SettingsPayload } from "../../renderer/api";
 import { Choice } from "../../renderer/components/SettingsCard";
-import { CAPTION_BUTTON } from "../../renderer/components/WindowControls";
+import { CAPTION_BUTTON, captionToggle } from "../../renderer/components/WindowControls";
 import { useText } from "../../renderer/useText";
 import { chosenMonitor, type DisplayInfo, type DockState } from "./contract";
 
@@ -91,7 +91,7 @@ export function DockButton({ docked, edge, ready, onToggle }: { docked: boolean;
       aria-label={docked ? t("tip.undock") : t("tip.dock")}
       title={docked ? t("tip.undockEdge", { edge: edgeName }) : t("tip.dockEdge", { edge: edgeName })}
       onClick={onToggle}
-      className={`${BUTTON} hover:bg-ink-700 hover:text-bone-100 ${docked ? "text-accent" : ""}`}
+      className={captionToggle(docked)}
     >
       <DockGlyph edge={edge} releasing={docked} />
     </button>

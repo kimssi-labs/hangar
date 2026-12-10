@@ -8,6 +8,7 @@
  */
 import type { Wire } from "../../bridge/build.js";
 import type { MainContext } from "../../bridge/context.js";
+import { withoutCaptionState } from "../../core/config.js";
 import type { SettingsPayload } from "../../main/ipc.js";
 import { settingsContract, type SettingsPatch } from "./contract.js";
 
@@ -50,15 +51,16 @@ export function register(ctx: MainContext, wire: Wire, deps: SettingsDeps): Sett
       if (patch.git) ctx.config.saveGit(patch.git);
       if (patch.updates) ctx.config.saveUpdates(patch.updates);
       if (patch.launch) ctx.config.saveLaunch(patch.launch);
-      // The theme lives with the rest of the remembered position, so it comes back with it.
-      if (patch.ui) ctx.config.saveUi({ ...ctx.config.ui(), ...patch.ui });
+      // The theme lives with the rest of the remembered position, so it comes back with it. What the
+      // caption buttons own is left as they set it: the screen's copy may be older than a press.
+      if (patch.ui) ctx.config.saveUi({ ...ctx.config.ui(), ...withoutCaptionState(patch.ui) });
       deps.applied(patch);
       // Tell the window too: whoever changed a setting, the screen should already agree with it.
       const saved = payload();
       wire.emit(settingsContract.onSettings, saved);
       return saved;
     },
-    saveUi: (ui) => { ctx.config.saveUi({ ...ctx.config.ui(), ...ui }); },
+    saveUi: (ui) => { ctx.config.saveUi({ ...ctx.config.ui(), ...withoutCaptionState(ui) }); },
   });
 
   return { payload, push };

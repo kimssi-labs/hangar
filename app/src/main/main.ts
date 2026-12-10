@@ -31,6 +31,9 @@ import { register as registerUpdates } from "../features/updates/main.js";
 import { register as registerUsage } from "../features/usage/main.js";
 import { openingRect } from "../core/windowPlacement.js";
 import { which } from "./executables.js";
+import { helpersDir } from "./helpers.js";
+import { stopFocusHelper } from "./liveSession.js";
+import { nativeMoves, runHelper, TerminalWindows } from "./terminalWindows.js";
 import { CHANNEL, PAGES, type ActionResult, type AppInfo, type MenuItemSpec, type PageName, type WindowCommand, type WindowState } from "./ipc.js";
 
 const DEV_SERVER = "http://localhost:5273";
@@ -57,6 +60,10 @@ function reveal(target: BrowserWindow): void {
   if (process.env[NO_ACTIVATE_ENV]) target.showInactive();
   else target.show();
 }
+/** Whether the session terminals can go down with the window here: the helper is Windows' own. */
+const TERMINALS_SUPPORTED = process.platform === "win32";
+/** How long after start-up the session terminals are first found, when the button is on: off the start-up path. */
+const TERMINALS_WARMUP_MS = 10_000;
 /** Electron's indeterminate value for the taskbar progress; -1 clears it. */
 const TASKBAR_BUSY = 2;
 const TASKBAR_IDLE = -1;
@@ -158,6 +165,7 @@ function windowState(): WindowState {
   return {
     maximized: window ? !window.isDestroyed() && window.isMaximized() : false,
     onTop: window ? !window.isDestroyed() && window.isAlwaysOnTop() : false,
+    withTerminals: TERMINALS_SUPPORTED ? config.ui().minimizeTerminals : null,
   };
 }
 
@@ -168,6 +176,8 @@ function pushWindowState(): void {
 
 const config = new ConfigStore();
 const store = new Store(undefined, { config });
+/** The session terminals taken down with the window, to bring back with it. */
+const terminals = new TerminalWindows((args) => runHelper(helpersDir(), args), nativeMoves());
 
 /**
  * What a feature's main side may reach, and the plumbing it registers through.
@@ -313,6 +323,12 @@ async function createWindow(): Promise<void> {
   window.on("maximize", pushWindowState);
   window.on("unmaximize", pushWindowState);
   window.on("restore", pushWindowState);
+  // The session terminals go down with the window when the button beside the pin says so, and what
+  // went down comes back with it whatever the button says by then.
+  window.on("minimize", () => {
+    if (TERMINALS_SUPPORTED && config.ui().minimizeTerminals) void terminals.minimize(projectsFeature.terminalPids());
+  });
+  window.on("restore", () => { void terminals.restore(); });
 
   // `close` and not `closed`: the reservation is removed while the window still exists, and
   // without waiting, because nothing waits for us once the process starts shutting down. Closing the
@@ -407,6 +423,13 @@ function registerIpc(): void {
       window.setAlwaysOnTop(onTop);
       config.saveUi({ ...config.ui(), alwaysOnTop: onTop });
     }
+    else if (command === "terminals") {
+      if (TERMINALS_SUPPORTED) {
+        const withTerminals = !config.ui().minimizeTerminals;
+        config.saveUi({ ...config.ui(), minimizeTerminals: withTerminals });
+        if (withTerminals) void terminals.learn(projectsFeature.terminalPids());
+      }
+    }
     else {
       // Maximise means fill the screen, and never the band: a docked window gives the edge back
       // first. Main asks dock for that here, as the place the two are composed.
@@ -461,6 +484,9 @@ async function start(): Promise<void> {
   metricsFeature.start();
   usageFeature.start();                           // the usage figures start keeping themselves current
   watchRegistry();                                // and a cleared session is noticed whatever the window does
+  if (TERMINALS_SUPPORTED && config.ui().minimizeTerminals) {
+    setTimeout(() => void terminals.learn(projectsFeature.terminalPids()), TERMINALS_WARMUP_MS).unref();
+  }
   clipboardFeature.rearm();
 
   closeSplash();
@@ -584,6 +610,7 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", () => {
   clipboardFeature.dispose();
+  stopFocusHelper();                              // its input ends, and it exits with the app
 });
 
 // Windows: every `app.quit()` becomes a window close, so there is one way out (`leave`) and the
