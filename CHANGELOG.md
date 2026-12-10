@@ -3,6 +3,29 @@
 Every release is built from the tag by CI, which uses the matching section below as the release
 notes. Add the section **before** tagging.
 
+## v2.29.0
+
+- **Running tab.** A new first tab in the side pane gathers every session running in a terminal,
+  across the projects, in the order they need you: asking a question first, then finished, then
+  waiting on background work, then still answering. Each row shows the state and the project, and a
+  double-click or Enter brings its terminal forward with its tab selected. The tab carries the
+  number of sessions asking something, seen from any tab. Settings can hide it.
+- **Clearer session marks.** Asking and finished no longer share one bell: a question mark while a
+  session asks you something, a tick once it has finished, a ringed dot while it answers.
+- **Waiting on background work.** A session that finished its turn while shells or monitors it
+  started are still running shows an hourglass and "background work", with the count (shells 3 ·
+  monitors 4), read from its transcript.
+- **Terminals go down with Hangar** (Windows). A button beside the pin makes minimising Hangar
+  minimise the terminal windows of the running sessions too, and restoring it bring back exactly
+  those windows. Off, Hangar goes down and comes back alone. Remembered across runs.
+- **Faster double-click to a running session.** The helper that raises a session's terminal stays
+  running between double-clicks for two minutes, and finds the Windows Terminal window holding the
+  tab directly: switching between sessions takes under 0.1 s after the first.
+- **Pressed caption buttons look pressed.** The pin, the terminals button and the dock button show
+  the accent on a tinted ground while on; the accent was overridden and never showed.
+- A settings save no longer undoes the pin or the terminals button set while the settings screen
+  was open.
+
 ## v2.28.1
 
 - **Open-source notices.** `THIRD_PARTY_NOTICES.md` lists every open-source package the installers
