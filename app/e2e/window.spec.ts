@@ -721,7 +721,7 @@ test("the dock button toggles the band; maximise is a different thing entirely",
       BrowserWindow.getAllWindows()[0]?.isMaximized()), { timeout: 8000 }).toBe(true);
     expect((await settingsOf(page)).dock.enabled, "maximising does not dock").toBe(false);
     expect((await workAreaOf(app, display.id)).height, "and reserves nothing").toBe(before.height);
-    await page.getByRole("button", { name: "Restore" }).click();
+    await page.getByRole("button", { name: /^Restore/ }).click();
     await expect.poll(async () => app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.isMaximized()), { timeout: 8000 }).toBe(false);
 
@@ -1327,7 +1327,7 @@ test("minimising a band from its button gives the edge back at once, and restori
     await page.waitForTimeout(1700);
     const docked = await workAreaOf(app, primary.id);
     const started = Date.now();
-    await page.getByRole("button", { name: "Minimise" }).click();
+    await page.getByRole("button", { name: "Minimise", exact: true }).click();
     await expect.poll(async () => (await workAreaOf(app, primary.id)).width, { timeout: 5000 }).toBeGreaterThan(docked.width);
     console.log(`edge back ${Date.now() - started} ms after the click`);
     await app.evaluate(({ BrowserWindow }) =>
@@ -1360,7 +1360,7 @@ test("minimised again right after a restore, the band still gives its edge back"
     await page.waitForTimeout(1700);
     const docked = await workAreaOf(app, primary.id);
     expect(docked.width, "docked").toBeLessThan(undocked.width);
-    const minimise = page.getByRole("button", { name: "Minimise" });
+    const minimise = page.getByRole("button", { name: "Minimise", exact: true });
     for (const gap of [0, 300, 600]) {
       await minimise.click();
       await expect.poll(async () => (await workAreaOf(app, primary.id)).width, { timeout: 5000 }).toBe(undocked.width);

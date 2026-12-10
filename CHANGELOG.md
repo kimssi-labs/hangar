@@ -17,7 +17,8 @@ notes. Add the section **before** tagging.
   monitors 4), read from its transcript.
 - **Terminals go down with Hangar** (Windows). A button beside the pin makes minimising Hangar
   minimise the terminal windows of the running sessions too, and restoring it bring back exactly
-  those windows. Off, Hangar goes down and comes back alone. Remembered across runs.
+  those windows. Off, Hangar goes down and comes back alone. Remembered across runs. A band
+  narrower than 360 px leaves the button out so the close button stays on screen; the setting still applies.
 - **Faster double-click to a running session.** The helper that raises a session's terminal stays
   running between double-clicks for two minutes, and finds the Windows Terminal window holding the
   tab directly: switching between sessions takes under 0.1 s after the first.

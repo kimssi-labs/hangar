@@ -203,6 +203,7 @@ test("turning the folder off in settings stops it being drawn at all", async () 
 
     // With every tab off there is no pane at all.
     await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByLabel("Running tab").uncheck();
     await page.getByLabel("Skills tab").uncheck();
     await page.getByLabel("Artifacts tab").uncheck();
     await page.keyboard.press("Escape");
