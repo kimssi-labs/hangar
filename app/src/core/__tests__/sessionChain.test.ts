@@ -23,6 +23,7 @@ function session(over: Partial<SessionWithOrigin> & { id: string }): SessionWith
     live: false,
     pid: null,
     status: null,
+    background: null,
     pinned: false,
     continues: 0,
     folded: [],

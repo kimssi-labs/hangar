@@ -27,7 +27,7 @@ import { useSessionSamples } from "../../features/metrics/ui";
  * One word, not two languages at once: `대기 중` in Korean, `idle` in English. A state this app has
  * no wording for — the registry may learn new ones — is shown exactly as it came.
  */
-function stateTitle(state: string, t: ReturnType<typeof useText>): string {
+export function stateTitle(state: string, t: ReturnType<typeof useText>): string {
   const key = `state.${state}`;
   const said = t(key as Parameters<typeof t>[0]);
   return said === key ? state : said;
@@ -50,33 +50,69 @@ function ProjectMark({ project }: { project: ProjectInfo }) {
     <span
       className={`w-2 h-2 rounded-full shrink-0 ${state === NOT_RUNNING
         ? "bg-ink-500"
-        : state === "busy" ? BUSY_MARK : "bg-ok shadow-[0_0_6px] shadow-ok/60"}`}
+        : state === "busy" ? BUSY_MARK
+          : state === "waiting" ? "bg-warn shadow-[0_0_6px] shadow-warn/60" : "bg-ok shadow-[0_0_6px] shadow-ok/60"}`}
       title={stateTitle(state, t)}
     />
   );
 }
 
-/** The bell a session rings when the answer is in and the turn is the person's. */
-function Bell() {
+/** A session stopped to ask the person something: a question mark in a bubble, the warning colour. */
+function Question() {
   return (
-    <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0 text-warn" fill="currentColor" aria-hidden="true">
-      <path d="M8 1.5a.9.9 0 0 1 .9.9v.4a4 4 0 0 1 3.1 3.9v2.2l1 1.6a.6.6 0 0 1-.5.9H3.5a.6.6 0 0 1-.5-.9l1-1.6V6.7a4 4 0 0 1 3.1-3.9v-.4a.9.9 0 0 1 .9-.9zM6.4 12.2h3.2a1.6 1.6 0 0 1-3.2 0z" />
+    <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0 text-warn" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-mark="asking">
+      <path d="M8 1.5a6.5 6.5 0 1 1-3.3 12.1l-2.9.8.8-2.8A6.5 6.5 0 0 1 8 1.5z" />
+      <path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" />
+      <circle cx="8" cy="11.6" r=".6" fill="currentColor" stroke="none" />
     </svg>
   );
+}
+
+/** A session that finished its answer: a tick, the running colour. */
+function Tick() {
+  return (
+    <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0 text-ok" fill="none" stroke="currentColor" strokeWidth="2.2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-mark="done">
+      <path d="M2.5 8.5l3.5 3.5 7.5-8" />
+    </svg>
+  );
+}
+
+/** A session that finished its turn and waits on shells or monitors it started: an hourglass. */
+function Hourglass() {
+  return (
+    <svg viewBox="0 0 16 16" className="w-3 h-3 shrink-0 text-bone-300" fill="none" stroke="currentColor" strokeWidth="1.6"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-mark="background">
+      <path d="M4 1.8h8M4 14.2h8M5 1.8c0 3.4 6 3.4 6 6.2s-6 2.8-6 6.2M11 1.8c0 3.4-6 3.4-6 6.2s6 2.8 6 6.2" />
+    </svg>
+  );
+}
+
+/** "3 shells · 4 monitors": what a session waiting on background work is waiting on; empty when nothing. */
+export function backgroundText(background: SessionInfo["background"], t: ReturnType<typeof useText>): string {
+  if (!background) return "";
+  const parts: string[] = [];
+  if (background.shells) parts.push(t("state.background.shells", { count: background.shells }));
+  if (background.monitors) parts.push(t("state.background.monitors", { count: background.monitors }));
+  return parts.join(" · ");
 }
 
 /**
  * What the session is doing, before its name.
  *
- * A ringed dot while it is answering, so a glance says something is happening, and a bell once
- * the turn is the person's, whether Claude Code finished or stopped to ask something. A session that
- * is not running shows the quiet dot it always did: it is a transcript, waiting for nobody.
+ * A ringed dot while it is answering, so a glance says something is happening; a question mark
+ * while it waits for an answer from the person; a tick once it has finished; an hourglass once it has
+ * finished with shells or monitors it started still running. A session that is not running shows the
+ * quiet dot it always did: it is a transcript, waiting for nobody.
  */
-function StatusMark({ session }: { session: SessionInfo }) {
+export function StatusMark({ session }: { session: SessionInfo }) {
   const t = useText();
-  const mark = sessionMark(session.live, session.status);
-  const label = stateTitle(statusLabel(session.live, session.status), t);
-  if (mark === "turn") return <span title={label}><Bell /></span>;
+  const mark = sessionMark(session.live, session.status, session.background);
+  const label = stateTitle(statusLabel(session.live, session.status, session.background), t);
+  if (mark === "asking") return <span title={label}><Question /></span>;
+  if (mark === "done") return <span title={label}><Tick /></span>;
+  if (mark === "background") return <span title={`${label}: ${backgroundText(session.background, t)}`}><Hourglass /></span>;
   return (
     <span
       className={`w-2 h-2 rounded-full shrink-0 ${mark === "working" ? BUSY_MARK : "bg-ink-500"}`}

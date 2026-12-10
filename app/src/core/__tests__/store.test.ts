@@ -74,6 +74,22 @@ describe("Store.scan", () => {
     expect(alive.scan()[0]?.sessions[0]).toMatchObject({ live: true, pid: 4242 });
   });
 
+  it("counts the shells and monitors a running session left going, and none for one that is not running", () => {
+    const transcript = join(fixture.home, "projects", fixture.dir, `${fixture.sessionId}.jsonl`);
+    const later = new Date(Date.now() + 60_000).toISOString();
+    appendFileSync(transcript, [
+      { type: "user", timestamp: later, toolUseResult: { backgroundTaskId: "s1" } },
+      { type: "user", timestamp: later, toolUseResult: { taskId: "m1", timeoutMs: 3_600_000 } },
+      { type: "user", timestamp: later, toolUseResult: { backgroundTaskId: "s2" } },
+      { type: "user", message: { content: "<task-notification>\n<task-id>s2</task-id>\n<status>completed</status>\n</task-notification>" } },
+    ].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+    writeFileSync(join(fixture.home, "sessions", "4242.json"),
+      JSON.stringify({ pid: 4242, sessionId: fixture.sessionId, status: "idle", startedAt: Date.now() }));
+    expect(store.scan()[0]?.sessions[0]?.background).toBeNull();
+    const alive = new Store(fixture.home, { isAlive: (pid) => pid === 4242, folderExists: () => true });
+    expect(alive.scan()[0]?.sessions[0]?.background).toEqual({ shells: 1, monitors: 1 });
+  });
+
   it("recovers the folder from .claude.json once the transcripts are gone", () => {
     const [project] = store.scan();
     store.deleteSession(project!.sessions[0]!);

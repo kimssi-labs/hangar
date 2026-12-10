@@ -18,6 +18,8 @@ export interface SessionInfo {
   pid: number | null;
   /** What Claude Code says it is doing — "busy", "waiting", "idle" — while it runs; null otherwise. */
   status: string | null;
+  /** The background shells and monitors it is still waiting on while it runs; null otherwise. */
+  background: import("./backgroundTasks.js").BackgroundCount | null;
   /** Kept at the top of its list, by the user's choice. */
   pinned: boolean;
   /** Earlier transcripts of this same conversation, split off by /clear and folded under this row. */
@@ -133,7 +135,7 @@ export type ThemeMode = "system" | "light" | "dark";
 /** How the panes are arranged: beside each other, stacked, or stacked once the window is narrow. */
 export type LayoutMode = "auto" | "horizontal" | "vertical";
 
-export type SidePaneTab = "files" | "skills" | "artifacts";
+export type SidePaneTab = "live" | "files" | "skills" | "artifacts";
 
 /** What the files panel shows: the whole folder, or only what git says changed. */
 export type FilesView = "tree" | "changed";
@@ -172,12 +174,19 @@ export interface UiConfig {
   files: boolean;
   /** Whether the side pane offers the skills this project can use. */
   skills: boolean;
+  /** Whether the side pane offers the sessions running right now, across every project. */
+  live: boolean;
   /** Whether the side pane offers the account's Artifacts; off, nothing is asked of claude.ai. */
   artifacts: boolean;
   /** The update question is not asked before this time (epoch ms) — its "not for a week" box. */
   updateSnoozeUntil: number;
   /** Kept above every other window, the pin in the title bar — remembered across runs. */
   alwaysOnTop: boolean;
+  /**
+   * The session terminals go down when the window does and come back with it — the button beside
+   * the pin, remembered across runs. Windows only.
+   */
+  minimizeTerminals: boolean;
   /** The side pane's tab last shown. */
   sidePane: SidePaneTab;
   /** The side pane's groups left open — skills and Artifacts alike; everything else starts closed. */

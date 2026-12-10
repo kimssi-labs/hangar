@@ -13,9 +13,12 @@ import { MENU_SEPARATOR, PERMISSION_MODES, SHELL_CHOICES } from "@core/constants
 import { PERMISSION_ARGS } from "@core/launcher";
 import type { LaunchConfig, ProjectInfo, SessionInfo, ShellChoice } from "@core/types";
 import { placeWorktrees, type Placed } from "@core/worktree";
+import { askingCount, liveBoard } from "@core/liveBoard";
+import { sessionMark, statusLabel } from "@core/sessionMark";
 
 import { api, type MenuItemSpec } from "../../renderer/api";
-import { ProjectRow, SessionRow } from "../../renderer/components/Lists";
+import { ProjectRow, SessionRow, StatusMark, backgroundText, stateTitle } from "../../renderer/components/Lists";
+import { useRovingRows } from "../../renderer/components/SidePane";
 import { Choice } from "../../renderer/components/SettingsCard";
 import { Truncated } from "../../renderer/components/Truncated";
 import { useReturnFocus, type Ask, type AskResult } from "../../renderer/components/Modal";
@@ -57,6 +60,65 @@ export function indexOf(
   isOpen?: (item: ProjectInfo, byDefault: boolean) => boolean,
 ): number {
   return Math.max(0, placeWorktrees(scanned, isOpen).findIndex((row) => row.item.dir === dir));
+}
+
+// ---- the sessions running now --------------------------------------------------------------------
+
+/** The colour each mark's word is written in, the same as the mark itself. */
+const MARK_TEXT: Record<string, string> = { asking: "text-warn", done: "text-ok", background: "text-bone-300", working: "text-bone-300" };
+
+/** How many sessions are waiting for an answer, for the Running tab to show on itself. */
+export function useAskingCount(projects: ProjectInfo[]): number {
+  return useMemo(() => askingCount(liveBoard(projects)), [projects]);
+}
+
+/**
+ * The Running tab: every session running in a terminal, across the projects, the one asking first
+ * (core/liveBoard.ts). A row is its mark and name, with the state's word and the project under them;
+ * a double-click or Enter brings its terminal forward, its tab selected, as on the session list.
+ */
+export function LiveSessionsPane({ projects, onOpen }: {
+  projects: ProjectInfo[];
+  onOpen(project: ProjectInfo, session: SessionInfo): void;
+}) {
+  const t = useText();
+  const keys = useRovingRows();
+  const entries = useMemo(() => liveBoard(projects), [projects]);
+  if (!entries.length) return <div className="flex-1 px-2 py-1 text-[11px] text-bone-500">{t("pane.live.none")}</div>;
+  return (
+    <div {...keys.list} data-testid="live-list" className="flex-1 min-h-0 overflow-auto py-1">
+      {entries.map(({ project, session }) => {
+        const mark = sessionMark(session.live, session.status, session.background) ?? "done";
+        const waitingOn = mark === "background" ? backgroundText(session.background, t) : "";
+        return (
+          <div
+            key={session.id}
+            data-row
+            data-testid="live-row"
+            tabIndex={-1}
+            title={t("pane.live.open")}
+            onDoubleClick={() => onOpen(project, session)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              onOpen(project, session);
+            }}
+            className="flex items-start gap-1.5 px-2 py-1 hover:bg-ink-700/60 focus:bg-ink-700 outline-none cursor-default"
+          >
+            <span className="mt-[3px] shrink-0"><StatusMark session={session} /></span>
+            <div className="min-w-0 flex-1">
+              <Truncated className="text-xs text-bone-100">{session.title}</Truncated>
+              <div className="flex min-w-0 gap-1.5 text-[11px]">
+                <span className={`shrink-0 ${MARK_TEXT[mark]}`}>{stateTitle(statusLabel(session.live, session.status, session.background), t)}</span>
+                {waitingOn ? <span data-testid="live-background" className="shrink-0 text-bone-300 tabular-nums">{waitingOn}</span> : null}
+                <Truncated as="span" className="min-w-0 text-bone-500">{project.name}</Truncated>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 // ---- actions on a row ----------------------------------------------------------------------------

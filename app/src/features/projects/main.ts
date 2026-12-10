@@ -56,6 +56,8 @@ export interface ProjectsFeature {
   find(dir: string): ProjectInfo | undefined;
   /** Sessions worth measuring right now: the running ones, from the last scan. */
   liveTargets(): SessionTarget[];
+  /** The processes of the sessions running in a terminal right now — not the windowless ones. */
+  terminalPids(): number[];
   /**
    * Hangar is being closed. False when no session runs in a terminal and it may close at once;
    * true when the page has been asked what to do with them, and will answer (answerClosing).
@@ -427,5 +429,6 @@ export function register(ctx: MainContext, wire: Wire, deps: ProjectsDeps): Proj
     find,
     liveTargets: () => projects.flatMap((project) =>
       project.sessions.filter((s) => s.live && s.pid).map((s) => ({ sessionId: s.id, pid: s.pid as number }))),
+    terminalPids: () => runningInTerminals().map((s) => s.pid),
   };
 }

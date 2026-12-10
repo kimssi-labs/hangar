@@ -14,10 +14,16 @@
  * dock keeps under koffi, and a PowerShell script doing the same took 7 s a run when started hidden
  * (2 s of that PowerShell's own start-up, 1 s its exit) against a double-click that wants an answer
  * now. Nothing has to be found on disk or unpacked from the archive: the source is this string.
+ *
+ * It is kept running between double-clicks (residentHelper.ts): starting it was most of what a
+ * double-click waited on, 0.4 to 1.5 s a start on a desk with a security agent.
  */
-import { execFile, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import type { Socket } from "node:net";
 
 import { helperExecutable, type HelperSpec } from "./helpers.js";
+import { nativeBinding } from "./native.js";
+import { ResidentHelper, type LineProcess } from "./residentHelper.js";
 
 export interface FocusOutcome {
   /** A window was found and raised. */
@@ -31,10 +37,12 @@ export interface FocusOutcome {
 
 const HELPER_TIMEOUT_MS = 8000;
 const STOP_TIMEOUT_MS = 5000;
+/** The helper is let go after this long without a double-click. */
+const HELPER_IDLE_MS = 120_000;
 
 /**
- * The helper. Argument: the session's pid; output: one JSON line. Written for the C# 5 compiler of
- * .NET Framework 4 — no interpolated strings, no `?.`, no expression-bodied members. `ShowWindow 9`
+ * The helper. Input: one session pid a line; output: one JSON line for each. Written for the C# 5
+ * compiler of .NET Framework 4 — no interpolated strings, no `?.`, no expression-bodied members. `ShowWindow 9`
  * is SW_RESTORE. The tab is matched on the title less its first token when that token is one or two
  * symbols: the spinner glyph Claude Code puts in front (✳ ◐ ◑ …), which changes between two reads.
  */
@@ -56,6 +64,7 @@ static class Program {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("kernel32.dll")] static extern bool FreeConsole();
@@ -68,8 +77,10 @@ static class Program {
   [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, ref PBI info, int size, out int ret);
 
   const int SW_RESTORE = 9;
+  const uint GW_OWNER = 4;
   const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
   const int MAX_HOPS = 8;
+  const string TERMINAL_CLASS = "CASCADIA_HOSTING_WINDOW_CLASS";
 
   static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
 
@@ -128,9 +139,20 @@ static class Program {
     return null;
   }
 
-  static int Main(string[] args) {
-    uint pid = uint.Parse(args[0]);
-    var stdout = new StreamWriter(Console.OpenStandardOutput());
+  // Select the tab named 'wanted' in the Windows Terminal window 'hwnd'; false when it has none.
+  static bool SelectTab(IntPtr hwnd, string wanted) {
+    AutomationElement item = TabIn(hwnd, wanted);
+    if (item == null) return false;
+    ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+    return true;
+  }
+
+  static string ProcessOf(IntPtr h) {
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    try { return Process.GetProcessById((int)pid).ProcessName; } catch (Exception) { return ""; }
+  }
+
+  static string Focus(uint pid) {
     // 1. The console title (what a Windows Terminal tab is named) and the console's own window.
     string title = ""; IntPtr consoleWindow = IntPtr.Zero;
     FreeConsole();                                  // ours, so that the session's can be attached
@@ -139,28 +161,29 @@ static class Program {
       consoleWindow = GetConsoleWindow();
       FreeConsole();
     }
-    // 2. The window to raise: a plain console's own, else one of the first ancestor's visible windows.
-    // One Windows Terminal process owns every window it has, so with a title to go by the window is
-    // the one whose tab row has that tab; the tab is selected there, while the window is still in
-    // the background — measured, UI Automation calls against a window that has just been activated
-    // wait about two seconds each, against one in the background 60 ms.
+    // 2. The window to raise. A plain console's own; in Windows Terminal, the owner of the session's
+    // pseudo console window, which is the very window holding its tab (measured, with several windows
+    // in one Terminal process); else one of the first ancestor's visible windows, searched for the tab.
+    // The tab is selected while the window is still in the background: measured, UI Automation calls
+    // against a window that has just been activated wait about two seconds each, in the background 60 ms.
     IntPtr target = IntPtr.Zero; string owner = ""; bool tab = false;
+    string wanted = Strip(title);
+    IntPtr host = consoleWindow == IntPtr.Zero ? IntPtr.Zero : GetWindow(consoleWindow, GW_OWNER);
     if (consoleWindow != IntPtr.Zero && ClassOf(consoleWindow) == "ConsoleWindowClass" && IsWindowVisible(consoleWindow)) {
       target = consoleWindow; owner = "console";
+    } else if (host != IntPtr.Zero && ClassOf(host) == TERMINAL_CLASS && IsWindowVisible(host)) {
+      target = host; owner = ProcessOf(host);
+      tab = wanted.Length > 0 && SelectTab(host, wanted);
     } else {
       uint p = pid;
       for (int hops = 0; p != 0 && hops < MAX_HOPS; hops++) {
         var windows = WindowsOf(p);
         if (windows.Count > 0) {
-          try { owner = Process.GetProcessById((int)p).ProcessName; } catch (Exception) { owner = ""; }
+          owner = ProcessOf(windows[0]);
           target = windows[0];
-          if (title.Length > 0) {
-            string wanted = Strip(title);
+          if (wanted.Length > 0) {
             foreach (IntPtr candidate in windows) {
-              if (ClassOf(candidate) != "CASCADIA_HOSTING_WINDOW_CLASS") continue;
-              AutomationElement item = TabIn(candidate, wanted);
-              if (item == null) continue;
-              ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+              if (ClassOf(candidate) != TERMINAL_CLASS || !SelectTab(candidate, wanted)) continue;
               target = candidate; tab = true;
               break;
             }
@@ -170,12 +193,26 @@ static class Program {
         p = ParentOf(p);
       }
     }
-    if (target == IntPtr.Zero) { stdout.Write("{\"found\":false}"); stdout.Flush(); return 0; }
+    if (target == IntPtr.Zero) return "{\"found\":false}";
     // 3. Raise it.
     if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
     SetForegroundWindow(target);
-    stdout.Write("{\"found\":true,\"owner\":" + Quote(owner) + ",\"tab\":" + (tab ? "true" : "false") + "}");
-    stdout.Flush();
+    return "{\"found\":true,\"owner\":" + Quote(owner) + ",\"tab\":" + (tab ? "true" : "false") + "}";
+  }
+
+  // One session's pid a line, one answer a line, until the input ends. The streams are taken before
+  // any console is attached, so attaching one never redirects them.
+  static int Main(string[] args) {
+    var stdout = new StreamWriter(Console.OpenStandardOutput());
+    var stdin = new StreamReader(Console.OpenStandardInput());
+    string line;
+    while ((line = stdin.ReadLine()) != null) {
+      uint pid; string answer;
+      try { answer = uint.TryParse(line.Trim(), out pid) ? Focus(pid) : "{\"found\":false}"; }
+      catch (Exception e) { answer = "{\"found\":false,\"error\":" + Quote(e.GetType().Name + ": " + e.Message) + "}"; }
+      stdout.WriteLine(answer.Replace("\r", " ").Replace("\n", " "));
+      stdout.Flush();
+    }
     return 0;
   }
 }
@@ -193,23 +230,53 @@ export function parseOutcome(stdout: string): FocusOutcome {
       found: parsed.found === true,
       ...(parsed.owner ? { owner: parsed.owner } : {}),
       ...(parsed.tab !== undefined ? { tab: Boolean(parsed.tab) } : {}),
+      ...(parsed.error ? { error: String(parsed.error) } : {}),
     };
   } catch {
     return { found: false, error: `unexpected helper output: ${line.slice(0, 120)}` };
   }
 }
 
+/**
+ * Lets the helper take the foreground. Asked by Hangar, which holds it at a double-click; without it
+ * Windows may only flash the session's taskbar button instead of raising its window.
+ */
+const allowForeground = nativeBinding("AllowSetForegroundWindow", (koffi) =>
+  koffi.load("user32.dll").func("__stdcall", "AllowSetForegroundWindow", "bool", ["uint32"]) as (pid: number) => boolean);
+
+/** The running helper, for the folder it is built in. */
+let resident: { cacheDir: string; helper: ResidentHelper } | null = null;
+
+function residentFor(cacheDir: string): ResidentHelper {
+  if (resident?.cacheDir !== cacheDir) {
+    resident?.helper.stop();
+    resident = { cacheDir, helper: new ResidentHelper(() => startHelper(cacheDir), { idleMs: HELPER_IDLE_MS, answerMs: HELPER_TIMEOUT_MS }) };
+  }
+  return resident.helper;
+}
+
+/** The helper, started; nothing of it keeps Hangar from exiting, and its input ending ends it. */
+async function startHelper(cacheDir: string): Promise<LineProcess | null> {
+  const exe = await helperExecutable(cacheDir, FOCUS_HELPER);
+  if (!exe) return null;
+  const child = spawn(exe, [], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+  child.unref();
+  (child.stdin as unknown as Socket).unref?.();
+  (child.stdout as unknown as Socket).unref?.();
+  return child;
+}
+
 /** Bring the window of the session running as `pid` to the front. Windows only; elsewhere nothing is found. */
 export async function focusSession(pid: number, cacheDir: string): Promise<FocusOutcome> {
   if (process.platform !== "win32") return { found: false };
-  const exe = await helperExecutable(cacheDir, FOCUS_HELPER);
-  if (!exe) return { found: false, error: "the focus helper is not available" };
-  return new Promise((resolve) => {
-    execFile(exe, [String(pid)], { windowsHide: true, timeout: HELPER_TIMEOUT_MS }, (error, stdout) => {
-      if (error) resolve({ found: false, error: error.message.trim().slice(0, 200) });
-      else resolve(parseOutcome(String(stdout)));
-    });
-  });
+  const answer = await residentFor(cacheDir).ask(String(pid), (helperPid) => allowForeground()?.(helperPid));
+  return answer === null ? { found: false, error: "the focus helper did not answer" } : parseOutcome(answer);
+}
+
+/** Let the focus helper go now rather than after its quiet time. */
+export function stopFocusHelper(): void {
+  resident?.helper.stop();
+  resident = null;
 }
 
 /** End the session's process and everything it started. True when it is gone. */

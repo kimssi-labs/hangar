@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 
 const SESSION = "cccccccc-1111-2222-3333-444444444444";
 
@@ -511,6 +511,7 @@ test("the pin keeps the window above the others, and is remembered", async () =>
     await first.page.getByRole("button", { name: "Keep on top of other windows" }).click();
     await expect.poll(() => onTop(first.app)).toBe(true);
     await expect(first.page.getByRole("button", { name: "Stop keeping on top" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => colourOf(first.page.getByRole("button", { name: "Stop keeping on top" })), { message: "the pressed pin is the accent" }).toBe(ACCENT);
   } finally {
     await first.app.close();
   }
@@ -519,6 +520,50 @@ test("the pin keeps the window above the others, and is remembered", async () =>
     await expect.poll(() => onTop(app), { message: "still on top after a restart" }).toBe(true);
     await page.getByRole("button", { name: "Stop keeping on top" }).click();
     await expect.poll(() => onTop(app)).toBe(false);
+  } finally {
+    await app.close();
+  }
+});
+
+/** The accent (tailwind.config's `accent`), as a computed colour. */
+const ACCENT = "rgb(217, 119, 87)";
+const colourOf = (button: Locator): Promise<string> => button.evaluate((el) => getComputedStyle(el).color);
+
+const TERMINALS_WITH = "Minimise and restore the session terminal windows together with Hangar";
+const TERMINALS_ALONE = "Stop minimising the session terminal windows; minimise and restore Hangar alone";
+
+test("the terminals button beside the pin is remembered, and a settings save does not undo it", async () => {
+  const home = fixture();
+  const first = await launch(home);
+  try {
+    const turnOn = first.page.getByRole("button", { name: TERMINALS_WITH });
+    if (process.platform !== "win32") {
+      await expect(turnOn, "Windows only: no button elsewhere").toHaveCount(0);
+      return;
+    }
+    await expect(turnOn, "off until asked").toHaveAttribute("aria-pressed", "false");
+    expect(await colourOf(turnOn), "off: not the accent").not.toBe(ACCENT);
+    await turnOn.click();
+    const turnOff = first.page.getByRole("button", { name: TERMINALS_ALONE });
+    await expect(turnOff).toHaveAttribute("aria-pressed", "true");
+    // On has to look on: the accent, not the grey every other caption button is drawn in.
+    await expect.poll(() => colourOf(turnOff), { message: "on: the accent" }).toBe(ACCENT);
+    await turnOff.hover();
+    expect(await colourOf(turnOff), "still the accent under the pointer").toBe(ACCENT);
+    // The settings screen sends back its whole copy of the section, read before the press.
+    await first.page.evaluate(async () => {
+      const read = await window.hangar.loadSettings();
+      await window.hangar.saveSettings({ ui: { ...read.ui, minimizeTerminals: false } });
+    });
+  } finally {
+    await first.app.close();
+  }
+  if (process.platform !== "win32") return;
+  const { app, page } = await launch(home);
+  try {
+    await expect(page.getByRole("button", { name: TERMINALS_ALONE }), "still on after a restart").toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: TERMINALS_ALONE }).click();
+    await expect(page.getByRole("button", { name: TERMINALS_WITH })).toHaveAttribute("aria-pressed", "false");
   } finally {
     await app.close();
   }

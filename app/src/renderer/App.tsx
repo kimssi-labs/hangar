@@ -10,9 +10,9 @@ import { foldKey, listAction, nextIndex, PAGE_ROWS } from "@core/keymap";
 import type { Language } from "@core/i18n";
 import { gitMenuItems, isGitAction, runGitAction, useDirtyPatch, useGit } from "../features/git/ui";
 import {
-  deleteProject, deleteSession, filterProjects, filterSessions, foldHeadless, indexOf, isProjectAction, isSessionAction, openSession,
+  deleteProject, deleteSession, filterProjects, filterSessions, foldHeadless, indexOf, isProjectAction, isSessionAction, LiveSessionsPane, openSession,
   ProjectPane, ProjectPicker, ProjectSearch, projectMenuItems, relocateProject, rename, runProjectAction, runSessionAction, SessionList, sessionMenuItems, SessionPreview,
-  useProjects, type PickChoice,
+  useAskingCount, useProjects, type PickChoice,
 } from "../features/projects/ui";
 import { useSettings } from "../features/settings/ui";
 import { UpdatePrompt, useUpdates } from "../features/updates/ui";
@@ -24,7 +24,7 @@ import type { FilesView, ProjectInfo, SessionInfo, SidePaneTab, ThemeMode } from
 import { DEFAULT_ZOOM, stepZoom, zoomKey } from "@core/zoom";
 import { MENU_SEPARATOR, RESTORE_LISTED_MAX, SIDE_PANE_TABS } from "@core/constants";
 
-import { api, type AppInfo, type DisplayInfo, type SettingsPayload } from "./api";
+import { api, type AppInfo, type DisplayInfo, type SettingsPayload, type WindowState } from "./api";
 import { chosenMonitor } from "../features/dock/contract";
 import { DockButton, DockGrip, useDock } from "../features/dock/ui";
 import { ProjectDetail, ProjectTitle, projectRowId, RunsRow, SessionDetail, sessionRowId } from "./components/Lists";
@@ -140,7 +140,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
   const metrics = useMetrics(monitoring);
   // Docked counts as maximised: the band is the window at its full extent, so the middle caption
   // button offers to restore, and restoring is what gives the edge back.
-  const [windowState, setWindowState] = useState({ maximized: false, onTop: false });
+  const [windowState, setWindowState] = useState<WindowState>({ maximized: false, onTop: false, withTerminals: null });
   // Whether the window is a band is dock's state, pushed on every change; nothing here guesses it.
   const dock = useDock();
   const [theme, setTheme] = useState<ThemeMode>("system");
@@ -652,9 +652,15 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
     projectName: (dir: string) => projects.find((p) => p.dir === dir)?.name ?? null,
     sessionTitle: (id: string) => placeProject?.sessions.find((s) => s.id === id || s.folded.includes(id))?.title ?? null,
   }), [placeProject, placeSessions, projects]);
+  // A running session's row brings its terminal forward, as on the session list (openSession).
+  const openLive = useCallback((item: ProjectInfo, live: SessionInfo) => {
+    void openSession({ projectDir: item.dir, sessionId: live.id, target: "sessionsWindow" }, rowUi);
+  }, [rowUi]);
+  const asking = useAskingCount(projects);
   const sidePane = (
-    <SidePane tabs={paneTabs} active={activeTab} compact={mode === "band"} onPick={pickTab}>
-      {activeTab === "skills" ? <SkillsPane groups={skills.groups} reload={skills.reload} open={paneOpen} notify={notify} askUser={askUser} />
+    <SidePane tabs={paneTabs} active={activeTab} compact={mode === "band"} onPick={pickTab} badges={{ live: asking }}>
+      {activeTab === "live" ? <LiveSessionsPane projects={projects} onOpen={openLive} />
+        : activeTab === "skills" ? <SkillsPane groups={skills.groups} reload={skills.reload} open={paneOpen} notify={notify} askUser={askUser} />
         : activeTab === "artifacts" ? (
           <ArtifactsPane artifacts={artifacts} place={artifactPlace} scope={artifactScope ?? settings?.ui.artifactScope ?? "all"}
             onScope={pickScope} open={paneOpen} notify={notify} askUser={askUser} />
@@ -795,6 +801,8 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
               onClose={() => void api.windowCommand("close")}
               onTop={windowState.onTop}
               onPin={() => void api.windowCommand("pin")}
+              withTerminals={windowState.withTerminals}
+              onTerminals={() => void api.windowCommand("terminals")}
               slot={<DockButton docked={dock.docked} edge={dock.edge} ready={dock.ready} onToggle={() => void dock.toggle()} />}
             />
           }
