@@ -12,7 +12,7 @@ import { RATE_WINDOWS } from "@core/constants";
 import type { RateWindow, StatusConfig, StatusSnapshot } from "@core/types";
 
 import { api } from "../../renderer/api";
-import { fitsUpright, isNarrow, UprightBar, useElementWidth } from "../../renderer/components/Chart";
+import { fitsUpright, isNarrow, UprightBar, uprightHead, useElementWidth } from "../../renderer/components/Chart";
 import { Choice } from "../../renderer/components/SettingsCard";
 import { Truncated } from "../../renderer/components/Truncated";
 import { barFill, formatClock, formatPercent, formatTime, resetLabel, resetRemaining, sinceParts, usageTone } from "../../renderer/format";
@@ -80,10 +80,12 @@ export function UsageSettings({ status, onChange, usage }: { status: StatusConfi
  * It used to live in the title bar, where a narrow window cut it off — and a percentage you cannot
  * read is worse than none.
  */
-export function UsageCard({ window: usage, className = "", compact = false }: {
+export function UsageCard({ window: usage, className = "", compact = false, low = false }: {
   window: RateWindow;
   className?: string;
   compact?: boolean;
+  /** Upright at half the height: the side column's gauges laid across, as short as they are dragged. */
+  low?: boolean;
 }) {
   const t = useText();
   const [box, boxWidth] = useElementWidth<HTMLDivElement>();
@@ -102,6 +104,29 @@ export function UsageCard({ window: usage, className = "", compact = false }: {
   // Every gauge is a handle on the whole reading: the endpoint answers for all windows at once, and
   // the main side tells every card when it has.
   const refreshNow = (): void => void api.refreshUsage();
+
+  if (narrow && low) {
+    // "5h 19%" on one line where it fits, the name and the share on two where not; the time left
+    // under a short bar, as on the tall card.
+    const percent = formatPercent(usage.usedPercent);
+    const top = uprightHead([usage.short, usage.brief], percent, boxWidth);
+    const remaining = usage.resetsAt ? `↻ ${resetRemaining(usage.resetsAt)}` : "";
+    const reading = <span className={`font-medium tabular-nums ${usageTone(usage.usedPercent)}`}>{percent}</span>;
+    return (
+      <div ref={box} className={`card p-1 flex flex-col ${className}`} title={title} onDoubleClick={refreshNow}>
+        <div className="text-[10px] leading-3 text-center whitespace-nowrap">
+          <span className="text-bone-400">{top.name}</span>{top.together ? <> {reading}</> : null}
+        </div>
+        {top.together ? null : <div className="text-[10px] leading-3 text-center">{reading}</div>}
+        <UprightBar percent={usage.usedPercent} tone={tone} low />
+        {remaining && fitsUpright(remaining, boxWidth) ? (
+          <div data-testid="usage-reset" className="text-[10px] leading-3 text-bone-400 tabular-nums text-center whitespace-nowrap">
+            {remaining}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   if (narrow) {
     // "1w Fable" where it fits, "Fable" where only one word does; "↻ 2h 15m" where it fits, and
@@ -127,7 +152,9 @@ export function UsageCard({ window: usage, className = "", compact = false }: {
   }
 
   return (
-    <div ref={box} className={`card ${compact ? "p-1.5" : "p-3"} ${className}`} title={title} onDoubleClick={refreshNow}>
+    // Stretched by its row, a compact card keeps its reading in the middle rather than at the top
+    // of an empty card.
+    <div ref={box} className={`card ${compact ? "p-1.5 flex flex-col justify-center" : "p-3"} ${className}`} title={title} onDoubleClick={refreshNow}>
       <div className="flex items-baseline justify-between gap-2">
         <Truncated as="span" className={`${compact ? "text-[11px]" : "text-xs"} text-bone-400`}>{usage.label}</Truncated>
         <span className={`${compact ? "text-xs" : "text-sm"} font-semibold tabular-nums ${usageTone(usage.usedPercent)}`}>
@@ -151,6 +178,6 @@ export function UsageCard({ window: usage, className = "", compact = false }: {
  * none — which is also how the segment is turned off. Independent of the machine gauges: those
  * come and go with monitoring, these with the usage settings.
  */
-export function UsageGauges({ windows, compact = false }: { windows: RateWindow[]; compact?: boolean }) {
-  return <>{windows.map((usage) => <UsageCard key={usage.key} window={usage} compact={compact} />)}</>;
+export function UsageGauges({ windows, compact = false, low = false }: { windows: RateWindow[]; compact?: boolean; low?: boolean }) {
+  return <>{windows.map((usage) => <UsageCard key={usage.key} window={usage} compact={compact} low={low} />)}</>;
 }

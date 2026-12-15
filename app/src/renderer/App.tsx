@@ -20,7 +20,7 @@ import { shouldPrompt, UPDATE_SNOOZE_MS } from "@core/updates";
 import { UsageGauges, useUsage } from "../features/usage/ui";
 import { MachineGauges, useMetrics } from "../features/metrics/ui";
 import { usePasteResults } from "../features/clipboard/ui";
-import type { FilesView, ProjectInfo, SessionInfo, SidePaneTab, ThemeMode } from "@core/types";
+import type { AsideBands, FilesView, ProjectInfo, SessionInfo, SidePaneTab, ThemeMode } from "@core/types";
 import { DEFAULT_ZOOM, stepZoom, zoomKey } from "@core/zoom";
 import { MENU_SEPARATOR, RESTORE_LISTED_MAX, SIDE_PANE_TABS } from "@core/constants";
 
@@ -37,6 +37,8 @@ import { WindowControls } from "./components/WindowControls";
 import { FilesPane, useFiles } from "../features/files/ui";
 import { SkillsPane, useSkills } from "../features/skills/ui";
 import { ArtifactsPane, useArtifacts } from "../features/artifacts/ui";
+import { BandHead, BandStack, type Fold } from "./components/BandStack";
+import { GaugeShelf } from "./components/GaugeShelf";
 import { SidePane, usePaneOpen } from "./components/SidePane";
 import type { ArtifactScope } from "@core/artifactOrigins";
 import { fitSidePanes, hasFileColumn, STACK_MIN, stackedTopHeight, useLayoutMode, useMeasured } from "./useLayoutMode";
@@ -657,8 +659,9 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
     void openSession({ projectDir: item.dir, sessionId: live.id, target: "sessionsWindow" }, rowUi);
   }, [rowUi]);
   const asking = useAskingCount(projects);
-  const sidePane = (
-    <SidePane tabs={paneTabs} active={activeTab} compact={mode === "band"} onPick={pickTab} badges={{ live: asking }}>
+  const saveAsideBands = useCallback((bands: AsideBands) => { void api.saveUi({ asideBands: bands }); }, []);
+  const sidePaneOf = (fold?: Fold) => (
+    <SidePane tabs={paneTabs} active={activeTab} compact={mode === "band"} onPick={pickTab} badges={{ live: asking }} fold={fold}>
       {activeTab === "live" ? <LiveSessionsPane projects={projects} onOpen={openLive} />
         : activeTab === "skills" ? <SkillsPane groups={skills.groups} reload={skills.reload} open={paneOpen} notify={notify} askUser={askUser} />
         : activeTab === "artifacts" ? (
@@ -669,6 +672,7 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
             : <div className="flex-1 px-2 py-1 text-[11px] text-bone-500">{t("pane.noProject")}</div>}
     </SidePane>
   );
+  const sidePane = sidePaneOf();
   // Both thin shapes lose the same things: the labels on buttons, and the space for two panes.
   const tight = band || column;
 
@@ -983,38 +987,71 @@ function Window({ onLanguage }: { onLanguage: (next: { language: Language; local
                 {column ? null : showDetail ? (
                 <aside
                   ref={asideRef}
-                  className="shrink-0 border-l border-ink-600 flex flex-col"
+                  className="shrink-0 border-l border-ink-600 flex flex-col overflow-hidden"
                   style={{ width: panes.aside }}
                 >
-                  {/* Three bands: what is selected, the folder, the gauges, each scrolling on its
-                      own — with one scrollbar for the lot, the gauges left the screen. When the
-                      window is short the details give way first: the folder keeps room for its tabs
-                      and a few rows (at 620 px it was squeezed to nothing and the gauges were drawn
-                      over its tabs), and the gauges keep theirs. */}
-                  <div className="shrink min-h-0 max-h-[50%] overflow-auto">
-                    {screen === "sessions" && session ? (
-                      <SessionDetail session={session} />
-                    ) : project ? (
-                      <ProjectDetail project={project} worktrees={worktrees} onRelocate={() => void relocateProject(project, rowUi)} />
-                    ) : null}
-                  </div>
-                  {showPane ? (
-                    <div data-testid="files-section" className="flex-1 min-h-[7.5rem] overflow-hidden flex flex-col border-t border-ink-600">
-                      {sidePane}
-                    </div>
-                  ) : <div className="flex-1" />}
-
-                  <div data-testid="aside-gauges" className="shrink-0 p-3 space-y-2 border-t border-ink-600">
-                    <UsageGauges windows={usageWindows} />
-                    {monitoring ? <MachineGauges wide /> : null}
-                    <div className="text-[11px] text-bone-500">
-                      {liveSessions.length === 0
-                        ? t("app.noSessionRunning")
-                        : liveSessions.length === 1
-                          ? t("app.sessionRunning")
-                          : t("app.sessionsRunning", { count: liveSessions.length })}
-                    </div>
-                  </div>
+                  {/* Three sections: what is selected, the side pane, the gauges. Each folds to its
+                      heading and the lines between them drag (BandStack). Undragged they are drawn as
+                      before: when the window is short the details give way first, the side pane keeps
+                      room for its tabs and a few rows (at 620 px it was squeezed to nothing and the
+                      gauges were drawn over its tabs), and the gauges keep theirs. */}
+                  <BandStack saved={settings?.ui.asideBands} onSave={saveAsideBands} bands={[
+                    {
+                      key: "detail",
+                      testId: "aside-detail",
+                      min: 44,
+                      auto: { flex: "0 1 auto", maxHeight: "50%", minHeight: "1.5rem" },
+                      render: (fold) => (
+                        <>
+                          <BandHead label={t(screen === "sessions" && session ? "band.detail.session" : "band.detail.project")} fold={fold} />
+                          {fold.open ? (
+                            <div className="flex-1 min-h-0 overflow-auto">
+                              {screen === "sessions" && session ? (
+                                <SessionDetail session={session} />
+                              ) : project ? (
+                                <ProjectDetail project={project} worktrees={worktrees} onRelocate={() => void relocateProject(project, rowUi)} />
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </>
+                      ),
+                    },
+                    ...(showPane ? [{
+                      key: "pane",
+                      testId: "files-section",
+                      min: 80,
+                      auto: { flex: "1 1 0px", minHeight: "7.5rem" },
+                      render: (fold: Fold) => sidePaneOf(fold),
+                    }] : []),
+                    {
+                      key: "gauges",
+                      testId: "aside-gauges",
+                      min: 118,                                    // heading and one low row of cards
+                      auto: { flex: "0 0 auto" },
+                      render: (fold) => (
+                        <>
+                          <BandHead label={t("band.gauges")} fold={fold} />
+                          {fold.open ? (
+                            <GaugeShelf
+                              key={`${usageWindows.length}:${monitoring}`}
+                              fixed={fold.fixed}
+                              stacked={<><UsageGauges windows={usageWindows} />{monitoring ? <MachineGauges wide /> : null}</>}
+                              across={<><UsageGauges windows={usageWindows} compact low />{monitoring ? <MachineGauges compact low /> : null}</>}
+                              footer={(
+                                <div className="text-[11px] text-bone-500">
+                                  {liveSessions.length === 0
+                                    ? t("app.noSessionRunning")
+                                    : liveSessions.length === 1
+                                      ? t("app.sessionRunning")
+                                      : t("app.sessionsRunning", { count: liveSessions.length })}
+                                </div>
+                              )}
+                            />
+                          ) : null}
+                        </>
+                      ),
+                    },
+                  ]} />
                 </aside>
                 ) : (
                   // Band and compact: the machine graphs stay — they are the reason to keep the

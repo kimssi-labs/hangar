@@ -140,6 +140,15 @@ export type SidePaneTab = "live" | "files" | "skills" | "artifacts";
 /** What the files panel shows: the whole folder, or only what git says changed. */
 export type FilesView = "tree" | "changed";
 
+/**
+ * How the side column's sections share its height: each one's share (relative, so it means the same
+ * at any window height; none = the default layout) and the ones folded to their heading.
+ */
+export interface AsideBands {
+  sizes: Record<string, number>;
+  closed: string[];
+}
+
 export interface UiConfig {
   /** What the window is written in; "system" follows the machine. */
   language: import("./i18n.js").Language;
@@ -161,6 +170,8 @@ export interface UiConfig {
   stackTop: number;
   /** Height of the side pane under the sessions when stacked, as a fraction of the stack; 0 = default. */
   stackPane: number;
+  /** The side column's sections (details, side pane, gauges) as last left, side by side. */
+  asideBands: AsideBands;
   /** Whether CPU and memory are sampled at all. Off costs nothing — the timer stops. */
   monitor: boolean;
   /** Whether docking puts the desktop's icons back where they were (main/deskIcons.ts). */

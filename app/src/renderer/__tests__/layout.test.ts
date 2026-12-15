@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { BAND_MAX_HEIGHT, COLUMN_MAX_WIDTH, COMPACT_MAX_WIDTH, layoutFor, STACK_MIN, stackedTopHeight } from "../useLayoutMode";
 import { CARD_INSET, fitsUpright, isNarrow, NARROW_CARD, textWidth, WIDE_CARD } from "../components/Chart";
-import { FILES_COLUMN_BACK, FILES_COLUMN_MIN, fitSidePanes, hasFileColumn, LIST_MIN } from "../useLayoutMode";
+import { type BandSize, dragBands, FILES_COLUMN_BACK, gaugesAcross, FILES_COLUMN_MIN, fitSidePanes, hasFileColumn, LIST_MIN } from "../useLayoutMode";
 
 describe("layoutFor", () => {
   it("treats a wide, short dock as a band", () => {
@@ -170,5 +170,54 @@ describe("fitSidePanes", () => {
 
   it("never takes a pane under its own floor", () => {
     expect(fitSidePanes(560, { nav: 288, aside: 208 }, floor, 10)).toEqual(floor);
+  });
+});
+
+describe("dragBands", () => {
+  // Detail, side pane, gauges, all open: 200 + 300 + 100 px, headings 20 px.
+  const bands = (): BandSize[] => [
+    { height: 200, head: 20, min: 44, open: true },
+    { height: 300, head: 26, min: 80, open: true },
+    { height: 100, head: 20, min: 70, open: true },
+  ];
+
+  it("moves height between the two sections either side of the line, and no others", () => {
+    const after = dragBands(bands(), 0, 1, 50);
+    expect(after.map((band) => band.height)).toEqual([250, 250, 100]);
+    expect(after.every((band) => band.open)).toBe(true);
+  });
+
+  it("folds the section above when it is dragged under one row, and gives the room to the one below", () => {
+    const after = dragBands(bands(), 0, 1, -170);
+    expect(after[0]).toMatchObject({ height: 20, open: false });
+    expect(after[1]).toMatchObject({ height: 480, open: true });
+  });
+
+  it("folds the section below when it is dragged under one row", () => {
+    const after = dragBands(bands(), 1, 2, 40);
+    expect(after[2]).toMatchObject({ height: 20, open: false });
+    expect(after[1]).toMatchObject({ height: 380, open: true });
+  });
+
+  it("opens the section again when the same drag comes back", () => {
+    expect(dragBands(bands(), 1, 2, -10).every((band) => band.open)).toBe(true);
+  });
+});
+
+describe("gaugesAcross", () => {
+  it("lays the gauges across when the section is shorter than they are stacked", () => {
+    expect(gaugesAcross(300, 430, false)).toBe(true);
+    expect(gaugesAcross(430, 430, false)).toBe(false);
+  });
+
+  it("stacks them again once the section is as tall as the stack it remembers", () => {
+    expect(gaugesAcross(429, 430, true)).toBe(false);
+    expect(gaugesAcross(440, 430, true)).toBe(false);
+    expect(gaugesAcross(200, 430, true)).toBe(true);
+  });
+
+  it("does not change on a size not measured yet", () => {
+    expect(gaugesAcross(0, 430, true)).toBe(true);
+    expect(gaugesAcross(300, 0, false)).toBe(false);
   });
 });

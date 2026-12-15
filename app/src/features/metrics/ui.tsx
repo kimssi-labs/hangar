@@ -68,9 +68,9 @@ export function MonitorSettings({ on, onChange }: { on: boolean; onChange(on: bo
 /**
  * The machine's gauges: CPU and memory, each the share first and the quantity behind it — a load
  * without its clock, or a percentage of memory without the gigabytes, is half a reading.
- * `wide` uses the longer labels a side panel has room for.
+ * `wide` uses the longer labels a side panel has room for; `low` stands them up at half the height.
  */
-export function MachineGauges({ compact = false, wide = false }: { compact?: boolean; wide?: boolean }) {
+export function MachineGauges({ compact = false, wide = false, low = false }: { compact?: boolean; wide?: boolean; low?: boolean }) {
   const t = useText();
   const { system: systemHistory, cpuGhz, memoryTotal } = useMetricsState();
   // The machine's memory when the sampler has said so; until then, the largest reading seen.
@@ -85,9 +85,10 @@ export function MachineGauges({ compact = false, wide = false }: { compact?: boo
     : "\u2014";
   return (
     <>
-      <AreaChart compact={compact} samples={systemHistory} field="cpu" max={100} label={t(wide ? "gauge.cpuMachine" : "gauge.cpu")} value={cpuValue} />
+      <AreaChart compact={compact} low={low} samples={systemHistory} field="cpu" max={100} label={t(wide ? "gauge.cpuMachine" : "gauge.cpu")} value={cpuValue} />
       <AreaChart
         compact={compact}
+        low={low}
         samples={systemHistory}
         field="memoryBytes"
         max={totalMemory}

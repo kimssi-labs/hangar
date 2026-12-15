@@ -201,7 +201,10 @@ test("Tab walks the areas in order, and the keys work inside each one", async ()
     await expect(page.getByRole("listbox", { name: "Sessions" })).toBeFocused();
     await expect(page.getByText("1 sessions").first()).toBeVisible();
 
-    // Then the side pane's tabs: one stop, ← → switch them as a click does.
+    // Then the details' heading, which folds them, and the side pane's tabs: one stop, ← → switch
+    // them as a click does.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("aside-detail").getByRole("button").first()).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("pane-tab-files")).toBeFocused();
     await page.keyboard.press("ArrowRight");
@@ -210,7 +213,10 @@ test("Tab walks the areas in order, and the keys work inside each one", async ()
     await page.keyboard.press("ArrowLeft");
     await expect(page.getByTestId("pane-tab-files")).toHaveAttribute("aria-selected", "true");
 
-    // Then the pane's own button, then its list, which hands the focus to its first row.
+    // Then the fold beside the tabs, the pane's own button, then its list, which hands the focus to
+    // its first row.
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("pane-fold")).toBeFocused();
     await page.keyboard.press("Tab");
     expect((await focused(page)).role).toBe("button");
     await page.keyboard.press("Tab");
