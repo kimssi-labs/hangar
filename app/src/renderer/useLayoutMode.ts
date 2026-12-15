@@ -83,6 +83,44 @@ export function fitSidePanes(
   return { nav: Math.round(wanted.nav - giveNav * share), aside: Math.round(wanted.aside - giveAside * share) };
 }
 
+/** A section of the side column as a drag finds it: its height, its heading's, the least it is open at. */
+export interface BandSize {
+  height: number;
+  head: number;
+  /** Heading and one row: anything shorter shows nothing to read. */
+  min: number;
+  open: boolean;
+}
+
+/**
+ * The sections after the line between `above` and `below` (both open) has moved `delta` pixels
+ * from where the drag began. Only those two change, and together they keep their height. One
+ * squeezed under a row folds to its heading and the other takes the room; the drag coming back
+ * opens it again, since every move is worked out from the start.
+ */
+export function dragBands(start: BandSize[], above: number, below: number, delta: number): BandSize[] {
+  const upper = start[above] as BandSize;
+  const lower = start[below] as BandSize;
+  const pair = upper.height + lower.height;
+  let height = Math.min(Math.max(upper.height + delta, upper.head), pair - lower.head);
+  let open = [true, true];
+  if (height < upper.min) { height = upper.head; open = [false, true]; }
+  else if (pair - height < lower.min) { height = pair - lower.head; open = [true, false]; }
+  return start.map((band, index) => index === above ? { ...band, height, open: open[0] as boolean }
+    : index === below ? { ...band, height: pair - height, open: open[1] as boolean } : band);
+}
+
+/**
+ * Whether the side column's gauges lie across in one row, as the stacked layout's strip does,
+ * rather than one under another: when the section has less room than the stack takes. `stacked` is
+ * the stack's height as last measured while it was drawn. Lying across changes the section's
+ * content, never its height, so one line is enough; a pixel is left to rounding.
+ */
+export function gaugesAcross(room: number, stacked: number, wasAcross: boolean): boolean {
+  if (room <= 0 || stacked <= 0) return wasAcross;      // not measured yet: do not flip on a guess
+  return room + 1 < stacked;
+}
+
 export function layoutFor(
   width: number,
   height: number,

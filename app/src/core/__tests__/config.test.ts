@@ -34,7 +34,7 @@ describe("ConfigStore", () => {
     config.saveStatus({ enabled: true });
     config.saveLaunch({ shell: "cmd", permission: "bypass", terminal: "", customShell: "", pasteHotkey: "", autoClipPath: true, fileLinks: true });
     config.saveUi({ project: "C--Users-Terry", cursor: 4, theme: "dark", language: "system", monitor: true,
-      files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
+      files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0, asideBands: { sizes: {}, closed: [] } });
     const written = JSON.parse(readFileSync(join(home, "config", "manager.json"), "utf8"));
     expect(Object.keys(written).sort()).toEqual(["dock", "launch", "status", "ui"]);
   });
@@ -86,7 +86,14 @@ describe("ConfigStore", () => {
     expect(config.dock().edge).toBe("top");
     expect(config.launch()).toEqual({ shell: "auto", permission: "default", terminal: "", customShell: "", pasteHotkey: DEFAULT_PASTE_HOTKEY, autoClipPath: true, fileLinks: true });
     expect(config.status()).toEqual({ enabled: true });
-    expect(config.ui()).toEqual({ project: null, cursor: 0, theme: "system", language: "system", monitor: true, files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0 });
+    expect(config.ui()).toEqual({ project: null, cursor: 0, theme: "system", language: "system", monitor: true, files: true, keepIcons: true, skills: true, live: true, alwaysOnTop: false, minimizeTerminals: false, updateSnoozeUntil: 0, artifacts: true, sidePane: "files", paneOpen: [], zoom: 1, filesView: null, artifactScope: "all", layout: "auto", stackBelow: 520, window: null, navWidth: 0, asideWidth: 0, stackTop: 0, stackPane: 0, asideBands: { sizes: {}, closed: [] } });
+  });
+
+  it("keeps the side column's section shares and folds, and drops what is not one", () => {
+    config.saveSection("ui", { asideBands: { sizes: { detail: 0.3, pane: -1, gauges: "x", extra: 0.2 }, closed: ["gauges", 3] } });
+    expect(config.ui().asideBands).toEqual({ sizes: { detail: 0.3, extra: 0.2 }, closed: ["gauges"] });
+    config.saveSection("ui", { asideBands: "junk" });
+    expect(config.ui().asideBands).toEqual({ sizes: {}, closed: [] });
   });
 
   it("reads an older file's list of usage windows as the switch it became", () => {

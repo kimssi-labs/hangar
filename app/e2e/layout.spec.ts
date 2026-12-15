@@ -501,6 +501,127 @@ test("stacked: the side pane under the sessions can be dragged taller, and stays
   }
 });
 
+/**
+ * Side by side, the side column's details, side pane and gauges share its height. They could not
+ * be resized at all (reported); now the lines between them drag, a section dragged under one row
+ * folds to its heading while the others take the room, and the split comes back after a restart.
+ */
+test("full layout: the side column's sections drag, fold, and are remembered", async () => {
+  const home = fixture();
+  const lineDrag = async (page: Page, line: Locator, dy: number): Promise<void> => {
+    const box = (await line.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 10; step += 1) await page.mouse.move(x, y + (dy * step) / 10);
+    await page.mouse.up();
+  };
+  const detailHead = (page: Page): Locator => page.getByTestId("aside-detail").getByRole("button").first();
+  let gaugesHeight = 0;
+  const first = await launch(home);
+  try {
+    await resize(first.app, first.page, 1400, 900);
+    const page = first.page;
+    const gauges = page.getByTestId("aside-gauges");
+    const pane = page.getByTestId("files-section");
+    await expect(pane).toBeVisible();
+    const lines = page.getByRole("separator", { name: "Section height" });
+    await expect(lines).toHaveCount(2);
+    const paneBefore = (await pane.boundingBox())!.height;
+    await lineDrag(page, lines.nth(0), -900);
+    await expect(detailHead(page), "dragged under a row, the details fold").toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => (await pane.boundingBox())!.height, "and the side pane takes the room").toBeGreaterThan(paneBefore + 40);
+    const before = (await gauges.boundingBox())!.height;
+    await lineDrag(page, lines.nth(1), -120);
+    await expect.poll(async () => (await gauges.boundingBox())!.height, "the gauges take what the line gave").toBeGreaterThan(before + 80);
+    await expect(page.getByTestId("pane-fold"), "the side pane is still open").toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => (await page.evaluate(() => window.hangar.loadSettings())).ui.asideBands.closed).toContain("detail");
+    gaugesHeight = (await gauges.boundingBox())!.height;
+    await page.getByTestId("pane-fold").click();
+    await expect(pane.getByRole("tablist"), "the side pane folds to its tabs").toBeVisible();
+    await expect.poll(async () => (await gauges.boundingBox())!.height, "and the gauges take its room").toBeGreaterThan(gaugesHeight + 100);
+    await page.getByTestId("pane-tab-skills").click();
+    await expect(page.getByTestId("pane-fold"), "a tab picked opens it again").toHaveAttribute("aria-expanded", "true");
+    await expect.poll(async () => Math.abs((await gauges.boundingBox())!.height - gaugesHeight)).toBeLessThan(4);
+    await page.screenshot({ path: join(process.env["HANGAR_SHOT_DIR"] ?? tmpdir(), "aside-bands.png") });
+  } finally {
+    await first.app.close();
+  }
+  const { app, page } = await launch(home);
+  try {
+    await resize(app, page, 1400, 900);
+    await expect(detailHead(page)).toHaveAttribute("aria-expanded", "false");
+    await expect.poll(async () => Math.abs((await page.getByTestId("aside-gauges").boundingBox())!.height - gaugesHeight), { timeout: 8000 })
+      .toBeLessThan(4);
+  } finally {
+    await app.close();
+  }
+});
+
+/**
+ * A gauges section dragged shorter than its cards stacked lays them across in one row, as the
+ * stacked layout's strip does, rather than scrolling most of them out of sight; dragged taller
+ * again it stacks them again.
+ */
+test("full layout: gauges dragged short lie across, and stack again when taller", async () => {
+  const home = fixture();
+  mkdirSync(join(home, "cache"), { recursive: true });
+  const resetsAt = Math.floor(Date.now() / 1000) + 2 * 3600 + 15 * 60;
+  writeFileSync(join(home, "cache", "hangar-usage.json"), JSON.stringify({
+    five_hour: { used_percentage: 19, resets_at: resetsAt },
+    seven_day: { used_percentage: 64, resets_at: resetsAt + 86400 },
+  }));
+  const { app, page } = await launch(home);
+  try {
+    await resize(app, page, 1400, 900);
+    const shelf = page.getByTestId("gauge-shelf");
+    await expect(page.getByTestId("usage-reset")).toHaveCount(2);
+    await expect(shelf).toHaveAttribute("data-across", "false");
+    const line = page.getByRole("separator", { name: "Section height" }).nth(1);
+    const lineDrag = async (dy: number): Promise<void> => {
+      const box = (await line.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let step = 1; step <= 10; step += 1) await page.mouse.move(x, y + (dy * step) / 10);
+      await page.mouse.up();
+    };
+
+    const gauges = page.getByTestId("aside-gauges");
+    const stackedHeight = (await gauges.boundingBox())!.height;
+    await lineDrag(220);
+    await expect.poll(async () => (await gauges.boundingBox())!.height, "the line gave the side pane room").toBeLessThan(stackedHeight - 150);
+    await expect(shelf, "shorter than the stack: one row").toHaveAttribute("data-across", "true");
+    await expect(gauges.getByRole("button").first(), "and still open").toHaveAttribute("aria-expanded", "true");
+    const across = async (): Promise<DOMRect[]> => {
+      const cards = await shelf.locator(".card").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().toJSON() as DOMRect));
+      const room = (await shelf.boundingBox())!;
+      expect(cards).toHaveLength(4);
+      for (const card of cards) {
+        expect(Math.abs(card.top - (cards[0] as DOMRect).top), "side by side").toBeLessThan(2);
+        expect(card.bottom, "every card whole inside the section").toBeLessThanOrEqual(room.y + room.height + 1);
+      }
+      return cards;
+    };
+    await across();
+
+    // The row lying across is half as tall as the upright cards elsewhere (reported as too tall), so
+    // the section goes down to its heading and a short row before it folds.
+    await lineDrag((await gauges.boundingBox())!.height - 125);
+    await expect.poll(async () => (await gauges.boundingBox())!.height).toBeLessThan(130);
+    await expect(gauges.getByRole("button").first(), "a short row is still open").toHaveAttribute("aria-expanded", "true");
+    for (const card of await across()) expect(card.height, "half the old upright card").toBeLessThanOrEqual(70);
+    await page.screenshot({ path: join(process.env["HANGAR_SHOT_DIR"] ?? tmpdir(), "aside-gauges-across.png") });
+
+    await lineDrag(125 - stackedHeight);
+    await expect(shelf, "tall enough again: stacked").toHaveAttribute("data-across", "false");
+  } finally {
+    await app.close();
+  }
+});
+
 test("the pin keeps the window above the others, and is remembered", async () => {
   const home = fixture();
   const onTop = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) =>

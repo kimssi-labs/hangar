@@ -13,7 +13,7 @@ import { MERGE_STRATEGIES, SYNC_DEFAULTS } from "./gitSync.js";
 import { LANGUAGES, type Language } from "./i18n.js";
 import { readJson, writeJson } from "./json.js";
 import { homePaths } from "./paths.js";
-import type { DockConfig, DockEdge, FilesView, GitConfig, LaunchConfig, LayoutMode, PermissionMode, ShellChoice, SidePaneTab, StatusConfig, ThemeMode, UiConfig, UpdateConfig } from "./types.js";
+import type { AsideBands, DockConfig, DockEdge, FilesView, GitConfig, LaunchConfig, LayoutMode, PermissionMode, ShellChoice, SidePaneTab, StatusConfig, ThemeMode, UiConfig, UpdateConfig } from "./types.js";
 import { ARTIFACT_SCOPES, type ArtifactScope } from "./artifactOrigins.js";
 import { zoomFrom } from "./zoom.js";
 
@@ -82,6 +82,16 @@ function fraction(value: unknown): number {
   const number = Number(value);
   if (!Number.isFinite(number) || number <= 0 || number >= 1) return 0;
   return Math.round(number * 1000) / 1000;
+}
+
+/** The side column's sections as saved: positive shares and folded names, anything else dropped. */
+function asideBands(value: unknown): AsideBands {
+  const raw = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const sizes = raw["sizes"] && typeof raw["sizes"] === "object" ? Object.entries(raw["sizes"] as object) : [];
+  return {
+    sizes: Object.fromEntries(sizes.filter(([, share]) => typeof share === "number" && Number.isFinite(share) && share > 0).slice(0, 8)),
+    closed: Array.isArray(raw["closed"]) ? raw["closed"].filter((key): key is string => typeof key === "string").slice(0, 8) : [],
+  };
 }
 
 /** A remembered window rectangle, or null when there is none worth restoring. */
@@ -288,6 +298,7 @@ export class ConfigStore {
       asideWidth: fraction(raw["asideWidth"]),
       stackTop: fraction(raw["stackTop"]),
       stackPane: fraction(raw["stackPane"]),
+      asideBands: asideBands(raw["asideBands"]),
     };
   }
 

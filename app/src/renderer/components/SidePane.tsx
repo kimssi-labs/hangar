@@ -10,10 +10,11 @@ import type { SidePaneTab } from "@core/types";
 
 import { api } from "../api";
 import { useText } from "../useText";
+import type { Fold } from "./BandStack";
 
 const GLYPH: Record<SidePaneTab, string> = { live: "●", files: "▤", skills: "⚡", artifacts: "◧" };
 
-export function SidePane({ tabs, active, compact, onPick, badges = {}, children }: {
+export function SidePane({ tabs, active, compact, onPick, badges = {}, fold, children }: {
   /** The tabs switched on in Settings, in order. */
   tabs: SidePaneTab[];
   active: SidePaneTab;
@@ -22,53 +23,68 @@ export function SidePane({ tabs, active, compact, onPick, badges = {}, children 
   /** Too narrow for words: the tabs are their glyphs, named on hover. */
   compact: boolean;
   onPick(tab: SidePaneTab): void;
+  /** In the side column, where it folds to its tabs: a tab picked while folded opens it again. */
+  fold?: Fold;
   children: ReactNode;
 }) {
   const t = useText();
+  const pick = (tab: SidePaneTab): void => {
+    onPick(tab);
+    if (fold && !fold.open) fold.toggle();
+  };
   return (
     <>
-      {/* One Tab stop, the tab in front; ← → pick the one beside it, as a click on it would. */}
-      <div
-        role="tablist"
-        className="flex items-stretch gap-0.5 px-1 border-b border-ink-600"
-        onKeyDown={(event) => {
-          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-          if (!step || tabs.length < 2) return;
-          event.preventDefault();
-          const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
-          onPick(tabs[index] as SidePaneTab);
-          event.currentTarget.querySelectorAll<HTMLElement>("[role='tab']")[index]?.focus();
-        }}
-      >
-        {tabs.map((tab) => {
-          const name = t(`pane.${tab}` as "pane.files");
-          return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={tab === active}
-              tabIndex={tab === active ? 0 : -1}
-              aria-label={name}
-              title={name}
-              data-testid={`pane-tab-${tab}`}
-              onClick={() => onPick(tab)}
-              className={`px-2 py-1 text-[11px] border-b-2 -mb-px ${tab === active
-                ? "border-accent text-bone-100"
-                : "border-transparent text-bone-400 hover:text-bone-100"}`}
-            >
-              {compact ? GLYPH[tab] : name}
-              {badges[tab] ? (
-                <span data-testid={`pane-badge-${tab}`}
-                  className="ml-1 px-1 rounded-full bg-warn text-[10px] leading-[14px] text-black tabular-nums">
-                  {badges[tab]}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+      <div className="shrink-0 flex items-stretch border-b border-ink-600">
+        {/* One Tab stop, the tab in front; ← → pick the one beside it, as a click on it would. */}
+        <div
+          role="tablist"
+          className="flex-1 min-w-0 flex items-stretch gap-0.5 px-1"
+          onKeyDown={(event) => {
+            const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+            if (!step || tabs.length < 2) return;
+            event.preventDefault();
+            const index = (tabs.indexOf(active) + step + tabs.length) % tabs.length;
+            onPick(tabs[index] as SidePaneTab);
+            event.currentTarget.querySelectorAll<HTMLElement>("[role='tab']")[index]?.focus();
+          }}
+        >
+          {tabs.map((tab) => {
+            const name = t(`pane.${tab}` as "pane.files");
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={tab === active}
+                tabIndex={tab === active ? 0 : -1}
+                aria-label={name}
+                title={name}
+                data-testid={`pane-tab-${tab}`}
+                onClick={() => pick(tab)}
+                className={`px-2 py-1 text-[11px] border-b-2 -mb-px ${tab === active
+                  ? "border-accent text-bone-100"
+                  : "border-transparent text-bone-400 hover:text-bone-100"}`}
+              >
+                {compact ? GLYPH[tab] : name}
+                {badges[tab] ? (
+                  <span data-testid={`pane-badge-${tab}`}
+                    className="ml-1 px-1 rounded-full bg-warn text-[10px] leading-[14px] text-black tabular-nums">
+                    {badges[tab]}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+        {fold ? (
+          <button type="button" data-testid="pane-fold" aria-expanded={fold.open} onClick={fold.toggle}
+            title={t(fold.open ? "band.fold" : "band.unfold")} aria-label={t(fold.open ? "band.fold" : "band.unfold")}
+            className="shrink-0 px-2 text-[11px] text-bone-400 hover:text-bone-100">
+            {fold.open ? "▾" : "▸"}
+          </button>
+        ) : null}
       </div>
-      {children}
+      {fold && !fold.open ? null : children}
     </>
   );
 }

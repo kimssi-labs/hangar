@@ -241,15 +241,24 @@ export function fitsUpright(text: string, width: number): boolean {
 }
 
 /**
+ * A low upright card's first line: the first name that fits with the reading beside it, or else
+ * the first that fits alone (the last when none does), with the reading on a line of its own.
+ */
+export function uprightHead(names: string[], value: string, width: number): { name: string; together: boolean } {
+  for (const name of names) if (fitsUpright(`${name} ${value}`, width)) return { name, together: true };
+  return { name: names.find((name) => fitsUpright(name, width)) ?? names[names.length - 1] ?? "", together: false };
+}
+
+/**
  * The upright bar a card falls back to when it is too narrow to read across.
  *
  * It takes whatever height the card has left: a row of cards stands as tall as its tallest, and a
  * card that dropped its second reading for want of width would otherwise end in a blank where that
  * line was. Where nothing stretches the card, the bar is its old 56 px.
  */
-export function UprightBar({ percent, tone }: { percent: number; tone: string }) {
+export function UprightBar({ percent, tone, low = false }: { percent: number; tone: string; low?: boolean }) {
   return (
-    <div className="mt-1 flex-1 min-h-14 flex justify-center items-stretch">
+    <div className={`${low ? "my-0.5 min-h-5" : "mt-1 min-h-14"} flex-1 flex justify-center items-stretch`}>
       <div className="w-3 rounded-full bg-ink-600 overflow-hidden flex items-end">
         <div className={`w-full rounded-full ${tone}`} style={{ height: `${barFill(percent, 3)}%` }} />
       </div>
@@ -271,9 +280,11 @@ export interface AreaChartProps {
   className?: string;
   /** Half-height, tighter padding — for the bottom strip of a docked column. */
   compact?: boolean;
+  /** Upright at half the height: the side column's gauges laid across, as short as they are dragged. */
+  low?: boolean;
 }
 
-export function AreaChart({ samples, field, max, label, value, total, short, className = "", compact = false }: AreaChartProps) {
+export function AreaChart({ samples, field, max, label, value, total, short, className = "", compact = false, low = false }: AreaChartProps) {
   const t = useText();
   const [box, boxWidth] = useElementWidth<HTMLDivElement>();
   const [narrow, setNarrow] = useState(false);
@@ -313,10 +324,29 @@ export function AreaChart({ samples, field, max, label, value, total, short, cla
   // "31% · 1.8 GHz" is two readings; upright they go on two lines rather than one that overflows.
   const [head, detail] = value.split(" · ");
 
+  const tip = total ? t("tip.gaugeOf", { label, value, total }) : t("tip.gauge", { label, value });
+  // Low: the name and the share on one line where they fit, a short bar, the quantity under it.
+  if (narrow && low) {
+    const top = uprightHead([short ?? label], head ?? "", boxWidth);
+    const reading = <span className="font-medium text-bone-100 tabular-nums">{head}</span>;
+    return (
+      <div ref={box} className={`card p-1 flex flex-col ${className}`} title={tip}>
+        <div className="text-[10px] leading-3 text-center whitespace-nowrap">
+          <span className="text-bone-400">{top.name}</span>{top.together ? <> {reading}</> : null}
+        </div>
+        {top.together ? null : <div className="text-[10px] leading-3 text-center">{reading}</div>}
+        <UprightBar percent={percent} tone="bg-accent" low />
+        {detail && fitsUpright(detail, boxWidth) ? (
+          <div className="text-[10px] leading-3 text-bone-400 tabular-nums text-center whitespace-nowrap">{detail}</div>
+        ) : null}
+      </div>
+    );
+  }
+
   // Too narrow to read a label and a number across: stand the reading up instead of overlapping it.
   if (narrow) {
     return (
-      <div ref={box} className={`card p-1 flex flex-col ${className}`} title={total ? t("tip.gaugeOf", { label, value, total }) : t("tip.gauge", { label, value })}>
+      <div ref={box} className={`card p-1 flex flex-col ${className}`} title={tip}>
         <div className="text-[10px] text-bone-400 text-center whitespace-nowrap">{short ?? label}</div>
         <UprightBar percent={percent} tone="bg-accent" />
         <div className="mt-1 text-[10px] font-medium text-bone-100 tabular-nums text-center">
@@ -337,7 +367,9 @@ export function AreaChart({ samples, field, max, label, value, total, short, cla
   }
 
   return (
-    <div ref={box} className={`card ${compact ? "p-1.5" : "p-3"} ${className}`}>
+    // A compact card stretched by its row (the side column's gauges laid across) grows its graph
+    // into the height rather than leaving it empty under a strip.
+    <div ref={box} className={`card ${compact ? "p-1.5 flex flex-col" : "p-3"} ${className}`}>
       <div className="flex items-baseline justify-between gap-2">
         <Truncated as="span" className={`${compact ? "text-[11px]" : "text-xs"} text-bone-400`}>{label}</Truncated>
         <span className={`${compact ? "text-xs" : "text-sm"} font-medium text-bone-100 tabular-nums whitespace-nowrap`}>
@@ -345,7 +377,7 @@ export function AreaChart({ samples, field, max, label, value, total, short, cla
           {total ? <span className="text-bone-500"> / {total}</span> : null}
         </span>
       </div>
-      <canvas ref={ref} className={`${compact ? "mt-1 h-7" : "mt-2 h-16"} w-full`} />
+      <canvas ref={ref} className={`${compact ? "mt-1 h-7 grow" : "mt-2 h-16"} w-full`} />
     </div>
   );
 }
