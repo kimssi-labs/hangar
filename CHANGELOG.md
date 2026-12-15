@@ -3,6 +3,21 @@
 Every release is built from the tag by CI, which uses the matching section below as the release
 notes. Add the section **before** tagging.
 
+## v2.30.0
+
+- **The side column's sections fold and resize.** Side by side, the right column's three sections
+  (the session and project details, the side pane's tabs, and the usage gauges) each fold to their
+  heading and unfold from it, and the lines between them drag to share the height; a double-click
+  on a line brings back the default heights. A section dragged smaller than one row folds itself
+  and gives its room to the others. Heights and folds are remembered across runs, and the headings
+  are reachable with Tab.
+- **Usage lies across when it is short.** Dragged lower than its stack of cards, the usage section
+  lays them side by side in one row, as the stacked layout's strip does. A narrow card stands as a
+  low bar, about 60 px tall: its name and value above, the time to the reset below. Taller again,
+  the cards stack as before.
+- A divider drag ends where the mouse button comes up. A busy page could drop the last moves and
+  leave the section short of where it was let go.
+
 ## v2.29.0
 
 - **Running tab.** A new first tab in the side pane gathers every session running in a terminal,
